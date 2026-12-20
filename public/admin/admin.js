@@ -1126,8 +1126,6 @@
           </div>
           <label class="field"><span>Natija matni — shu toifaga chiqqan xodim ko'radi</span>
             <textarea class="cat-text" maxlength="3000" rows="4" placeholder="Masalan: Sizda yetakchilik qobiliyati bor...">${esc(c.result_text)}</textarea></label>
-          <label class="field"><span>Maslahat — o'zini shu toifada ko'rgan, lekin javoblari boshqacha chiqqan xodimga</span>
-            <textarea class="cat-goal" maxlength="3000" rows="3" placeholder="Masalan: Lider bo'lish uchun tashabbus ko'rsating...">${esc(c.goal_text || '')}</textarea></label>
           <div class="cat-actions">
             <button class="btn btn-danger btn-sm" data-cact="del">🗑 O'chirish</button>
             <button class="btn btn-primary btn-sm" data-cact="save">Saqlash</button>
@@ -1155,7 +1153,6 @@
           body: {
             name: card.querySelector('.cat-name').value,
             result_text: card.querySelector('.cat-text').value,
-            goal_text: card.querySelector('.cat-goal').value,
           },
         });
         card.classList.remove('dirty');

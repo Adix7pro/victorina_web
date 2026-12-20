@@ -83,7 +83,8 @@ function removeUpload(file) {
 
 // ---------- Ma'lumotlarni o'qish ----------
 const stmt = {
-  questions: db.prepare("SELECT * FROM questions ORDER BY (kind = 'main') DESC, position, id"),
+  // Asosiy (kind='main') savol yashirin — xodimlarga ham, statistikaga ham ko'rinmaydi
+  questions: db.prepare("SELECT * FROM questions WHERE kind <> 'main' ORDER BY position, id"),
   question: db.prepare('SELECT * FROM questions WHERE id = ?'),
   mainQuestion: db.prepare("SELECT * FROM questions WHERE kind = 'main' LIMIT 1"),
   options: db.prepare('SELECT * FROM options ORDER BY question_id, position, id'),
@@ -93,10 +94,16 @@ const stmt = {
   participants: db.prepare('SELECT * FROM participants ORDER BY id DESC'),
   participant: db.prepare('SELECT * FROM participants WHERE id = ?'),
   byToken: db.prepare('SELECT * FROM participants WHERE token = ?'),
-  answers: db.prepare('SELECT * FROM answers'),
-  answersOf: db.prepare('SELECT * FROM answers WHERE participant_id = ?'),
-  countQuestions: db.prepare('SELECT COUNT(*) AS n FROM questions'),
-  countAnswersOf: db.prepare('SELECT COUNT(*) AS n FROM answers WHERE participant_id = ?'),
+  answers: db.prepare(
+    "SELECT a.* FROM answers a JOIN questions q ON q.id = a.question_id WHERE q.kind <> 'main'"
+  ),
+  answersOf: db.prepare(
+    "SELECT a.* FROM answers a JOIN questions q ON q.id = a.question_id WHERE q.kind <> 'main' AND a.participant_id = ?"
+  ),
+  countQuestions: db.prepare("SELECT COUNT(*) AS n FROM questions WHERE kind <> 'main'"),
+  countAnswersOf: db.prepare(
+    "SELECT COUNT(*) AS n FROM answers a JOIN questions q ON q.id = a.question_id WHERE q.kind <> 'main' AND a.participant_id = ?"
+  ),
 };
 
 // Toifa ranglari (tartib bo'yicha)
@@ -209,64 +216,55 @@ function resultContext() {
 }
 function computeResult(answerList, ctx) {
   if (!ctx.cats.length) return null;
-  // Asosiy savol — xodim o'zini qanday ko'radi; qolgan savollar — javoblari qaysi toifaga mos
+  // Har bir javobdagi variantning toifasi sanaladi — eng ko'p to'plagan toifa natija bo'ladi
   const counts = new Map(ctx.cats.map((c) => [c.id, 0]));
-  let mainCat = null;
   for (const a of answerList) {
     for (const id of parseIds(a.option_ids)) {
       const c = ctx.optCat.get(id);
-      if (!c || !counts.has(c)) continue;
-      if (a.question_id === ctx.mainId) mainCat = c;
-      else counts.set(c, counts.get(c) + 1);
+      if (c && counts.has(c)) counts.set(c, counts.get(c) + 1);
     }
   }
-  const self = ctx.cats.find((c) => c.id === mainCat) || null;
   const total = [...counts.values()].reduce((n, x) => n + x, 0);
-  if (!total && !self) return null;
+  if (!total) return null;
   const max = Math.max(...counts.values());
-  const tied = total ? ctx.cats.filter((c) => counts.get(c.id) === max) : [self];
-  const win = (self && tied.find((c) => c.id === self.id)) || tied[0];
-  const pct = (id) => (total ? Math.round((counts.get(id) / total) * 100) : 0);
-  const match = !!self && self.id === win.id;
+  const tied = ctx.cats.filter((c) => counts.get(c.id) === max);
+  const win = tied[0];
+  const pct = (id) => Math.round((counts.get(id) / total) * 100);
+  const q = (c) => '«' + c.name + '»';
+  const list = (arr) => (arr.length > 1 ? arr.slice(0, -1).map(q).join(', ') + ' va ' + q(arr[arr.length - 1]) : q(arr[0]));
+  const others = ctx.cats.filter((c) => c.id !== win.id && counts.get(c.id) > 0);
 
   // --- Shaxsiy xulosa ---
-  const q = (c) => '«' + c.name + '»';
   const parts = [];
-  const list = (arr) => (arr.length > 1 ? arr.slice(0, -1).map(q).join(', ') + ' va ' + q(arr[arr.length - 1]) : q(arr[0]));
-  const isTie = total > 0 && tied.length > 1;
-  if (isTie) {
+  if (tied.length > 1) {
     parts.push(
-      (self ? `Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz. ` : '') +
-        `Javoblaringizda ${list(tied)} fazilatlari teng darajada namoyon bo'ldi — siz ko'p qirrali xodimsiz!` +
-        (self && !match ? ` Hozircha ${q(self)} ga mos javoblar — ${pct(self.id)}%.` : '')
+      `Javoblaringizda ${list(tied)} fazilatlari teng darajada namoyon bo'ldi (har biri ${pct(win.id)}%) — siz ko'p qirrali xodimsiz!`
     );
-  } else if (!self) {
-    parts.push(`Javoblaringiz ko'proq ${q(win)} toifasiga mos keladi.`);
-  } else if (!total) {
-    parts.push(`Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz.`);
-  } else if (match && pct(win.id) >= 60) {
-    parts.push(
-      `Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz — javoblaringiz ham aynan shuni tasdiqlaydi! 🎯 ` +
-        `Tanlovlaringizning ${pct(win.id)}% i shu toifaga mos.`
-    );
-  } else if (match) {
-    parts.push(
-      `Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz va javoblaringiz ham ko'proq shunga mos (${pct(win.id)}%). ` +
-        `Lekin boshqa toifalar fazilatlari ham sizda yaqqol ko'rinadi.`
-    );
+    tied.forEach((c) => { if (c.result_text) parts.push(`${c.name}: ${c.result_text}`); });
   } else {
-    parts.push(
-      `Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz, ammo javoblaringiz hozircha ko'proq ${q(win)} ga mos keladi ` +
-        `(${pct(win.id)}%). ${q(self)} ga mos javoblar — ${pct(self.id)}%.`
-    );
+    if (pct(win.id) === 100) {
+      parts.push(`Barcha javoblaringiz ${q(win)} toifasiga mos keldi! 🎯`);
+    } else if (pct(win.id) >= 60) {
+      parts.push(`Javoblaringizning ${pct(win.id)}% i ${q(win)} toifasiga mos — bu sizning yaqqol ustun fazilatingiz! 🎯`);
+    } else {
+      parts.push(
+        `Javoblaringiz ko'proq ${q(win)} toifasiga mos (${pct(win.id)}%), lekin sizda ` +
+          others.map((c) => `${q(c)} (${pct(c.id)}%)`).join(', ') +
+          ` fazilatlari ham yaqqol ko'rinadi.`
+      );
+    }
+    if (win.result_text) parts.push(win.result_text);
   }
-  if (win.result_text) parts.push(win.result_text);
-  if (self && !match && self.goal_text) parts.push(`${self.name} bo'lish uchun: ${self.goal_text}`);
 
   return {
-    category: { id: win.id, name: win.name, result_text: win.result_text, color: win.color },
-    self: self ? { id: self.id, name: self.name, color: self.color } : null,
-    match,
+    category: {
+      id: win.id,
+      name: tied.map((c) => c.name).join(' / '),
+      result_text: win.result_text,
+      color: win.color,
+    },
+    self: null,
+    match: false,
     text: parts.join('\n\n'),
     counts: ctx.cats.map((c) => ({ id: c.id, name: c.name, color: c.color, count: counts.get(c.id), pct: pct(c.id) })),
     total,
@@ -502,7 +500,7 @@ app.post('/api/answer', participantAuth, (req, res) => {
   if (p.completed_at) return res.status(400).json({ error: 'Siz viktorinani yakunlagansiz.' });
   const qid = Number(req.body.question_id);
   const q = stmt.question.get(qid);
-  if (!q) return res.status(404).json({ error: 'Savol topilmadi.' });
+  if (!q || q.kind === 'main') return res.status(404).json({ error: 'Savol topilmadi.' });
 
   const valid = new Set(stmt.optionsOf.all(qid).map((o) => o.id));
   const ids = [...new Set((Array.isArray(req.body.option_ids) ? req.body.option_ids : []).map(Number))].filter((id) =>
@@ -883,7 +881,7 @@ app.post('/api/admin/display', adminAuth, (req, res) => {
   const mode = String((req.body && req.body.mode) || '');
   if (!['overview', 'results', 'question', 'qr'].includes(mode)) return res.status(400).json({ error: 'Noto\'g\'ri rejim.' });
   const qid = mode === 'question' ? Number(req.body.question_id) : null;
-  if (mode === 'question' && !stmt.question.get(qid)) return res.status(400).json({ error: 'Savol topilmadi.' });
+  if (mode === 'question' && !stmt.questions.all().some((x) => x.id === qid)) return res.status(400).json({ error: 'Savol topilmadi.' });
   const value = JSON.stringify({ mode, question_id: qid });
   db.prepare("INSERT INTO settings (key, value) VALUES ('display', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(value);
   notifyAdmins('display');
