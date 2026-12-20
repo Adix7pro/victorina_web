@@ -84,7 +84,7 @@ function removeUpload(file) {
 // ---------- Ma'lumotlarni o'qish ----------
 const stmt = {
   // Asosiy (kind='main') savol yashirin — xodimlarga ham, statistikaga ham ko'rinmaydi
-  questions: db.prepare("SELECT * FROM questions WHERE kind <> 'main' ORDER BY position, id"),
+  questions: db.prepare("SELECT * FROM questions ORDER BY (kind = 'main') DESC, position, id"),
   question: db.prepare('SELECT * FROM questions WHERE id = ?'),
   mainQuestion: db.prepare("SELECT * FROM questions WHERE kind = 'main' LIMIT 1"),
   options: db.prepare('SELECT * FROM options ORDER BY question_id, position, id'),
@@ -95,14 +95,14 @@ const stmt = {
   participant: db.prepare('SELECT * FROM participants WHERE id = ?'),
   byToken: db.prepare('SELECT * FROM participants WHERE token = ?'),
   answers: db.prepare(
-    "SELECT a.* FROM answers a JOIN questions q ON q.id = a.question_id WHERE q.kind <> 'main'"
+    "SELECT a.* FROM answers a JOIN questions q ON q.id = a.question_id"
   ),
   answersOf: db.prepare(
-    "SELECT a.* FROM answers a JOIN questions q ON q.id = a.question_id WHERE q.kind <> 'main' AND a.participant_id = ?"
+    "SELECT a.* FROM answers a JOIN questions q ON q.id = a.question_id WHERE a.participant_id = ?"
   ),
-  countQuestions: db.prepare("SELECT COUNT(*) AS n FROM questions WHERE kind <> 'main'"),
+  countQuestions: db.prepare("SELECT COUNT(*) AS n FROM questions"),
   countAnswersOf: db.prepare(
-    "SELECT COUNT(*) AS n FROM answers a JOIN questions q ON q.id = a.question_id WHERE q.kind <> 'main' AND a.participant_id = ?"
+    "SELECT COUNT(*) AS n FROM answers a JOIN questions q ON q.id = a.question_id WHERE a.participant_id = ?"
   ),
 };
 
@@ -143,13 +143,20 @@ const syncMainQuestion = db.transaction(() => {
 });
 syncMainQuestion();
 
+const IMG_RE = /\.(jpe?g|png|gif|webp|avif|heic|bmp)$/i;
 function loadQuestions(forAdmin) {
   const qs = stmt.questions.all();
   const byQ = new Map(qs.map((q) => [q.id, { options: [], videos: [], correct: 0 }]));
   for (const o of stmt.options.all()) {
     const b = byQ.get(o.question_id);
     if (!b) continue;
-    const item = { id: o.id, text: o.text, video: o.video_path ? '/uploads/' + o.video_path : null };
+    const isImg = o.video_path && IMG_RE.test(o.video_path);
+    const item = {
+      id: o.id,
+      text: o.text,
+      video: o.video_path && !isImg ? '/uploads/' + o.video_path : null,
+      image: isImg ? '/uploads/' + o.video_path : null,
+    };
     if (forAdmin) {
       item.is_correct = !!o.is_correct;
       item.video_file = o.video_path || null;
@@ -172,6 +179,7 @@ function loadQuestions(forAdmin) {
   }
   return qs.map((q, i) => {
     const b = byQ.get(q.id);
+    if (!forAdmin && q.kind === 'main') b.options = b.options.map((o) => ({ ...o, text: '' }));
     return {
       id: q.id,
       number: i + 1,
@@ -572,9 +580,25 @@ function saveAnswer(p, q, ids, timedOut, elapsed) {
   ).run(p.id, q.id, JSON.stringify(timedOut ? [] : ids), Math.round(Math.min(elapsed, limit)), tp, timedOut ? 1 : 0);
 }
 
+function seededShuffle(arr, seed) {
+  let a = seed >>> 0 || 1;
+  const rnd = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 app.get('/api/quiz', participantAuth, (req, res) => {
   const p = req.participant;
-  const questions = loadQuestions(false);
+  const questions = loadQuestions(false).map((q) => ({ ...q, options: seededShuffle(q.options, p.id * 7919 + q.id * 104729 + 17) }));
   const cpm = catPointsMap();
   const answers = {};
   for (const a of stmt.answersOf.all(p.id)) answers[a.question_id] = answerDetail(a, cpm);
@@ -605,7 +629,7 @@ function questionFor(req, res) {
     return null;
   }
   const q = stmt.question.get(Number(req.body.question_id));
-  if (!q || q.kind === 'main') {
+  if (!q) {
     res.status(404).json({ error: 'Savol topilmadi.' });
     return null;
   }
@@ -720,21 +744,21 @@ function validFile(name) {
 }
 
 const refStmt = db.prepare(
-  `SELECT 1 FROM question_videos WHERE video_path = ?1 OR cover_path = ?1
-   UNION ALL SELECT 1 FROM options WHERE video_path = ?1 LIMIT 1`
+  `SELECT 1 FROM question_videos WHERE video_path = @f OR cover_path = @f
+   UNION ALL SELECT 1 FROM options WHERE video_path = @f LIMIT 1`
 );
 function filesOfQuestion(qid) {
   return db
     .prepare(
-      `SELECT video_path AS f FROM question_videos WHERE question_id = ?1 AND video_path IS NOT NULL
-       UNION SELECT cover_path FROM question_videos WHERE question_id = ?1 AND cover_path IS NOT NULL
-       UNION SELECT video_path FROM options WHERE question_id = ?1 AND video_path IS NOT NULL`
+      `SELECT video_path AS f FROM question_videos WHERE question_id = @q AND video_path IS NOT NULL
+       UNION SELECT cover_path FROM question_videos WHERE question_id = @q AND cover_path IS NOT NULL
+       UNION SELECT video_path FROM options WHERE question_id = @q AND video_path IS NOT NULL`
     )
-    .all(qid)
+    .all({ q: qid })
     .map((r) => r.f);
 }
 function removeUnreferenced(files) {
-  for (const f of files) if (f && !refStmt.get(f)) removeUpload(f);
+  for (const f of files) if (f && !refStmt.get({ f })) removeUpload(f);
 }
 
 // Hech qayerga biriktirilmagan, 24 soatdan eski fayllarni tozalash
@@ -885,12 +909,18 @@ app.put('/api/admin/questions/:id', adminAuth, (req, res) => {
     if (data.error) return res.status(400).json({ error: data.error });
     const before = filesOfQuestion(q.id);
     db.transaction(() => {
-      db.prepare('UPDATE questions SET text = ? WHERE id = ?').run(text, q.id);
+      db.prepare('UPDATE questions SET text = ?, time_limit = ? WHERE id = ?').run(text, data.time_limit, q.id);
+      const imgs = Array.isArray(req.body.option_images) ? req.body.option_images : [];
+      const setImg = db.prepare('UPDATE options SET video_path = ?, video_name = NULL WHERE id = ? AND question_id = ?');
+      for (const it of imgs) {
+        const f = it && it.file ? validFile(it.file) : null;
+        setImg.run(f && IMG_RE.test(f) ? f : null, Number(it && it.id), q.id);
+      }
       db.prepare('DELETE FROM question_videos WHERE question_id = ?').run(q.id);
       const ins = db.prepare(
-        'INSERT INTO question_videos (question_id, video_path, video_url, video_name, position) VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO question_videos (question_id, video_path, video_url, video_name, kind, cover_path, position) VALUES (?, ?, ?, ?, ?, ?, ?)'
       );
-      data.videos.forEach((v, i) => ins.run(q.id, v.file, v.url, v.name, i));
+      data.videos.forEach((v, i) => ins.run(q.id, v.file, v.url, v.name, v.kind, v.cover, i));
     })();
     removeUnreferenced(before);
     notifyAdmins('questions');

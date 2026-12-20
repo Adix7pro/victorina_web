@@ -323,9 +323,12 @@
     list.innerHTML = questions
       .map((q, i) => {
         const main = q.kind === 'main';
-        const video = q.videos.length
-          ? '🎬 ' + q.videos.length + ' ta video: ' + q.videos.map((v, k) => esc(v.name || k + 1 + '-video')).join(', ')
-          : main ? '' : '⚠️ Video biriktirilmagan';
+        const imgN = q.options.filter((o) => o.image).length;
+        const video = main
+          ? (imgN ? '🖼 ' + imgN + ' ta rasm' : '⚠️ Rasmlar qo\'yilmagan') + ' · ⏱ ' + q.time_limit + ' s'
+          : q.videos.length
+            ? '🎬 ' + q.videos.length + ' ta media · ⏱ ' + q.time_limit + ' s'
+            : '⚠️ Video biriktirilmagan';
         return `<div class="qi${main ? ' qi-main' : ''}" data-id="${q.id}">
           <div class="qi-order">
             ${main ? '' : `<button class="icon-btn" data-act="up" ${i === firstNormal ? 'disabled' : ''} title="Yuqoriga">↑</button>`}
@@ -333,7 +336,7 @@
             ${main ? '' : `<button class="icon-btn" data-act="down" ${i === questions.length - 1 ? 'disabled' : ''} title="Pastga">↓</button>`}
           </div>
           <div class="qi-body">
-            ${main ? '<span class="tag-main">⭐ Asosiy savol — variantlari "Toifalar" bo\'limidan olinadi</span>' : ''}
+            ${main ? '<span class="tag-main">⭐ 1-savol — 10 yildan keyingi xodim (rasmli)</span>' : ''}
             <div class="qi-text">${esc(q.text)}</div>
             ${video ? `<div class="qi-video">${video}</div>` : ''}
             <div class="qi-opts">${q.options
@@ -543,6 +546,22 @@
     });
   }
 
+  let mainImgs = [];
+  function renderMainImgs() {
+    const box = $('main-imgs');
+    if (!box) return;
+    const catById = new Map(categories.map((c) => [c.id, c]));
+    box.innerHTML = mainImgs
+      .map((it, i) => `<div class="mi">
+        <div class="mi-img">${it.uploading ? '<span>⏳ Yuklanmoqda...</span>' : it.src ? `<img src="${esc(it.src)}" alt="" />` : '<span>Rasm yo\'q</span>'}</div>
+        <div class="mi-cat">${catTag(catById.get(it.cat))}</div>
+        <div class="mi-act">
+          <button type="button" class="btn btn-ghost btn-sm" data-mi="${i}" data-act="up">🖼 ${it.src ? 'Almashtirish' : 'Rasm yuklash'}</button>
+          ${it.src ? `<button type="button" class="icon-btn" data-mi="${i}" data-act="clear" title="Olib tashlash">✕</button>` : ''}
+        </div></div>`)
+      .join('');
+  }
+
   function openEditor(q) {
     editorOpen = true;
     pendingUploads = 0;
@@ -556,10 +575,10 @@
     const isMain = !!(q && q.kind === 'main');
     const opts = q ? q.options : categories.length ? categories.map(() => null) : [null, null, null, null];
     const optionsBlock = isMain
-      ? `<div class="field" style="margin-top:14px"><span>Variantlar</span></div>
-         <div class="main-cats">${categories.map((c) => catTag(c)).join('')}</div>
-         <p class="muted small">Asosiy savolning variantlari — xodim toifalari. Ularni nomini va natija matnini
-           <b>🏷️ Toifalar</b> bo'limida tahrirlaysiz.</p>`
+      ? `<div class="field" style="margin-top:14px"><span>Variantlar — har bir toifaga rasm qo'ying</span></div>
+         <div class="main-imgs" id="main-imgs"></div>
+         <p class="muted small">Xodimga toifa nomi ko'rinmaydi: rasmlar aralash tartibda, tagida <b>1-xodim, 2-xodim, 3-xodim</b>
+           deb chiqadi. Toifa nomi va natija matni <b>🏷️ Toifalar</b> bo'limida tahrirlanadi.</p>`
       : `<div class="field" style="margin-top:14px"><span>Variantlar — har birini toifaga biriktiring, 🎬 bilan video biriktiring</span></div>
         <div class="opt-rows" id="opt-rows">${opts.map(optionRow).join('')}</div>
         <div class="ed-video-actions">
@@ -813,6 +832,43 @@
     }
     } // !isMain
 
+    if (isMain) {
+      mainImgs = q.options.map((o) => ({ id: o.id, cat: o.category_id, file: o.image ? o.video_file : null, src: o.image }));
+      renderMainImgs();
+      $('main-imgs').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-mi]');
+        if (!b) return;
+        const it = mainImgs[Number(b.dataset.mi)];
+        if (b.dataset.act === 'clear') {
+          it.file = null;
+          it.src = null;
+          return renderMainImgs();
+        }
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.addEventListener('change', () => {
+          const file = input.files[0];
+          if (!file) return;
+          it.uploading = true;
+          renderMainImgs();
+          trackUpload(1);
+          uploadVideo(file)
+            .then((r) => {
+              if (r.kind !== 'image') throw new Error('Rasm fayl tanlang');
+              it.file = r.file;
+              it.src = r.src;
+            })
+            .catch((err) => toast(err.message, true))
+            .finally(() => {
+              it.uploading = false;
+              trackUpload(-1);
+              renderMainImgs();
+            });
+        });
+        input.click();
+      });
+    }
     $('q-form').addEventListener('submit', (e) => {
       e.preventDefault();
       saveQuestion(q);
@@ -849,7 +905,7 @@
     try {
       await api(q ? '/api/admin/questions/' + q.id : '/api/admin/questions', {
         method: q ? 'PUT' : 'POST',
-        body: { text, videos, options, time_limit },
+        body: { text, videos, options, time_limit, option_images: isMain ? mainImgs.map((m) => ({ id: m.id, file: m.file })) : undefined },
       });
       closeModal();
       toast('Savol saqlandi ✓');

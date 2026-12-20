@@ -19,11 +19,13 @@ Jamoa uchun video-viktorina sayti.
 ## Viktorina qanday ishlaydi
 
 - **Toifalar** (Oddiy xodim, Lider, Rahbar) — nomi va natija matni admin paneldagi **🏷️ Toifalar** bo'limida tahrirlanadi.
+- **1-savol** — "Kelajakdagi 10 yilda…": variantlar 3 ta rasm, tagida "1-xodim, 2-xodim, 3-xodim" (toifa nomi xodimga ko'rinmaydi).
+  Rasmlar Savollar → 1-savol → Tahrirlash orqali yuklanadi.
 - **Savollar** — bir nechta video yoki rasm. Xodimga hammasi bitta ekranda galereya bo'lib ko'rinadi, bosganda
   katta ochiladi. Har bir videoga ixtiyoriy **muqova rasmi** qo'yish mumkin (qo'yilmasa, videodan kadr olinadi).
   Variantlar toifaga biriktiriladi, toifa nomi xodimga ko'rinmaydi.
-- **Javob berish (Kahoot uslubi)** — variantlar xiralashgan turadi, "▶ Javob berish" bosilganda ochiladi va taymer
-  boshlanadi (vaqt har bir savolda sozlanadi, standart 20 soniya). Javob bir marta beriladi.
+- **Taymer (Kahoot uslubi)** — savol ochilishi bilan taymer
+  boshlanadi (vaqt har bir savolda sozlanadi, standart 20 soniya). Variantlar har bir xodimga aralash tartibda chiqadi. Javob bir marta beriladi.
 - **Ball** = tezlik bali (darhol javob — 3, vaqt oxirida — 1,5, vaqt tugasa — 0) + javob toifasining bali
   (Oddiy xodim 1, Lider 2, Rahbar 3 — **🏷️ Toifalar** bo'limida o'zgartiriladi). Tezlik balining eng kattasini
   `.env` dagi `TIME_POINTS_MAX` bilan o'zgartirish mumkin.

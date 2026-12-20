@@ -199,7 +199,7 @@
     if (!vids.length) return;
     lb = { q, i: (i + vids.length) % vids.length };
     const v = vids[lb.i];
-    $('vmodal-title').textContent = mediaLabel(v, lb.i);
+    $('vmodal-title').textContent = v.name && /-xodim$/.test(v.name) ? v.name : mediaLabel(v, lb.i);
     $('lb-count').textContent = lb.i + 1 + ' / ' + vids.length;
     $('vmodal-nav').hidden = vids.length < 2;
     const body = $('vmodal-body');
@@ -295,7 +295,42 @@
     const wrap = $('options');
     wrap.innerHTML = '';
     wrap.setAttribute('aria-label', q.text);
-    q.options.forEach((o, i) => {
+    const pics = q.kind === 'main';
+    wrap.classList.toggle('pics', pics);
+    wrap.dataset.count = String(q.options.length);
+    if (pics) {
+      const lbQ = { videos: q.options.map((o, i) => ({ kind: 'image', src: o.image || '', name: i + 1 + '-xodim' })) };
+      q.options.forEach((o, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'option pic';
+        b.dataset.id = o.id;
+        const ph = document.createElement('span');
+        ph.className = 'pic-img';
+        if (o.image) {
+          const img = document.createElement('img');
+          img.src = o.image;
+          img.alt = '';
+          ph.appendChild(img);
+        } else ph.textContent = '👤';
+        const zoom = document.createElement('span');
+        zoom.className = 'pic-zoom';
+        zoom.textContent = '🔍';
+        zoom.setAttribute('role', 'button');
+        zoom.setAttribute('aria-label', 'Kattalashtirish');
+        zoom.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (o.image) openLightbox(lbQ, i);
+        });
+        const t = document.createElement('span');
+        t.className = 'pic-label';
+        t.textContent = i + 1 + '-xodim';
+        b.append(ph, zoom, t);
+        b.addEventListener('click', () => submit(q, o.id));
+        wrap.appendChild(b);
+      });
+    }
+    if (!pics) q.options.forEach((o, i) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'option k' + (i % 4);
@@ -311,15 +346,17 @@
       wrap.appendChild(b);
     });
 
-    $('answer-note').textContent = 'Bosganingizdan so\'ng javob berish uchun ' + q.time_limit + ' soniya beriladi. Tezroq javob — ko\'proq ball!';
     const zone = $('answer-zone');
-    zone.classList.remove('open', 'answered');
+    zone.classList.remove('answered');
+    zone.classList.add('open');
 
     if (ans) {
       showAnswered(q, ans, false);
     } else if (state.running[q.id] != null) {
       // Taymer avval boshlangan (sahifa yangilangan) — davom etadi
       openOptions(q, state.running[q.id], q.time_limit * 1000);
+    } else {
+      startQuestion(q);
     }
 
     $('next-btn').hidden = !ans;
@@ -343,11 +380,11 @@
     startTimer(q, remaining, limit);
   }
 
-  $('answer-btn').addEventListener('click', async () => {
-    const q = state.questions[state.idx];
-    const btn = $('answer-btn');
-    btn.disabled = true;
-    $('quiz-error').textContent = '';
+  // Savol ochilishi bilan taymer serverda boshlanadi
+  async function startQuestion(q) {
+    $('timer').hidden = false;
+    $('timer-num').textContent = q.time_limit;
+    $('timer-bar').style.width = '100%';
     try {
       const r = await api('/api/start', { method: 'POST', body: { question_id: q.id } });
       if (r.answer) {
@@ -356,13 +393,13 @@
         renderQuestion();
         return;
       }
+      if (state.questions[state.idx] !== q) return;
+      state.running[q.id] = r.remaining_ms;
       openOptions(q, r.remaining_ms, r.limit_ms);
     } catch (e) {
       handleError(e);
-    } finally {
-      btn.disabled = false;
     }
-  });
+  }
 
   async function submit(q, optionId) {
     if (busy || state.answers[q.id]) return;
