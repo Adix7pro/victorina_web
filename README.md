@@ -22,7 +22,7 @@ Jamoa uchun video-viktorina sayti.
   (Oddiy xodim, Lider, Rahbar). Toifa nomi va natija matni admin paneldagi **🏷 Toifalar** bo'limida tahrirlanadi.
 - **Keyingi savollar** — bir nechta video (karusel, tepada video nomi) va variantlar. Har bir variant toifaga biriktiriladi
   ("🎬 Har bir videoga variant yaratish" tugmasi videolardan variantlarni avtomatik tuzadi).
-- **Natija** — xodim tanlagan variantlar toifalari sanaladi, eng ko'pi natija bo'ladi (teng bo'lsa — 1-savoldagi tanlov).
+- **Natija** — to'g'ri/xato javob yo'q. 2-savoldan boshlab javoblar toifalari sanaladi va 1-savoldagi tanlov (o'zini qanday ko'radi) bilan solishtirilib, shaxsiy xulosa tuziladi.
   Yakunda xodimga shu toifaning natija matni ko'rsatiladi.
 - **📺 Tablo** — katta ekranda `https://quiz.uydashop.uz/tablo` ni oching (admin login bilan). Admin paneldagi
   **Tablo** bo'limida nimani ko'rsatishni tanlaysiz: umumiy statistika, natijalar, QR kod yoki istalgan savol.

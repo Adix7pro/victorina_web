@@ -169,11 +169,11 @@
     return c ? `<span class="cat-tag" style="--c:${esc(c.color)}">${esc(c.name)}</span>` : '';
   }
 
-  function resultsHtml(results, completed) {
+  function resultsHtml(results, completed, selfMatch) {
     const max = Math.max(1, completed);
     return `<div class="sq results-box"><div class="sq-head"><div class="sq-num">🏆</div><div>
       <div class="sq-title">Natijalar — yakunlaganlar qaysi toifaga chiqdi</div>
-      <div class="sq-meta">Yakunlaganlar: ${completed}</div></div></div>${results
+      <div class="sq-meta">Yakunlaganlar: ${completed}${selfMatch && selfMatch.total ? ` · o'zini javoblariga mos baholaganlar: <b>${selfMatch.match}/${selfMatch.total}</b>` : ''}</div></div></div>${results
         .map((r) => {
           const pct = Math.round((r.count / max) * 100);
           const people = r.people.length
@@ -228,7 +228,7 @@
             </div></div>${rows}</div>`;
         })
         .join('');
-      $('stat-questions').insertAdjacentHTML('afterbegin', resultsHtml(s.results, t.completed));
+      $('stat-questions').insertAdjacentHTML('afterbegin', resultsHtml(s.results, t.completed, s.self_match));
     }
 
     const key = s.recent.length ? s.recent[0].name + s.recent[0].at + s.recent[0].question : '';
@@ -435,7 +435,6 @@
   function optionRow(o) {
     return `<div class="opt-row" data-video="${o && o.video_file ? esc(o.video_file) : ''}" data-src="${o && o.video ? esc(o.video) : ''}" data-name="${o && o.video_name ? esc(o.video_name) : ''}">
       <span class="ltr"></span>
-      <label class="ok" title="To'g'ri javob (ixtiyoriy)"><input type="checkbox" class="o-ok" ${o && o.is_correct ? 'checked' : ''} /> <span>to'g'ri</span></label>
       <div class="o-main">
         <div class="o-line">
           <input class="o-text" maxlength="500" placeholder="Variant matni" value="${o ? esc(o.text) : ''}" data-id="${o && o.id ? o.id : ''}" />
@@ -495,7 +494,7 @@
           <button type="button" class="btn btn-ghost btn-sm" id="add-opt">+ Variant qo'shish</button>
           <button type="button" class="btn btn-ghost btn-sm" id="opts-from-videos">🎬 Har bir videoga variant yaratish</button>
         </div>
-        <p class="muted small">Toifa — natija hisobi uchun (masalan, 1-video → Lider). "To'g'ri" belgisi ixtiyoriy.</p>`;
+        <p class="muted small">Toifa — natija hisobi uchun (masalan, 1-video → Lider). To'g'ri yoki xato javob yo'q — xulosa toifalar bo'yicha chiqariladi.</p>`;
     openModal(`
       <h3>${isMain ? 'Asosiy savolni tahrirlash' : q ? 'Savolni tahrirlash' : 'Yangi savol'}</h3>
       <form id="q-form">
@@ -725,7 +724,6 @@
       .map((r) => ({
         id: r.querySelector('.o-text').dataset.id || null,
         text: r.querySelector('.o-text').value.trim(),
-        is_correct: r.querySelector('.o-ok').checked,
         category_id: Number(r.querySelector('.o-cat').value) || null,
         video: r.dataset.video || null,
         video_name: r.dataset.name || null,
@@ -787,7 +785,6 @@
           <td>${p.id}</td>
           <td><b>${esc(p.full_name)}</b>${p.won_at ? '<span class="badge won">🎁 G\'olib</span>' : ''}${p.result ? catTag(p.result) : ''}</td>
           <td><div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span>${p.answered}/${p.total}</span></div></td>
-          <td>${p.correct}</td>
           <td>${p.completed ? '<span class="badge done">Yakunladi</span>' : `<span class="badge prog">${p.answered} ta javob</span>`}</td>
           <td class="hide-sm muted">${esc(fmtTime(p.created_at))}</td>
         </tr>`;
@@ -823,9 +820,10 @@
     const r = d.result;
     const resBox = r
       ? `<div class="pd-result" style="--c:${esc(r.category.color)}">
-          <div class="muted small">Natija${p.completed ? '' : ' (hozircha)'}${r.self ? ' · o\'zini ko\'rgan toifa: <b>' + esc(r.self.name) + '</b>' : ''}</div>
+          <div class="muted small">Natija${p.completed ? '' : ' (hozircha)'}${r.self ? ' · o\'zini ko\'rgan toifa: <b>' + esc(r.self.name) + '</b>' + (r.match ? ' ✔ mos' : ' ✖ mos emas') : ''}</div>
           <div class="pd-res-name">${esc(r.category.name)}</div>
-          <div class="pd-res-counts">${r.counts.map((c) => `${catTag(c)} <b>${c.count}</b>`).join(' &nbsp; ')}</div>
+          <div class="pd-res-counts">${r.counts.map((c) => `${catTag(c)} <b>${c.count}</b> <small class="muted">${c.pct}%</small>`).join(' &nbsp; ')}</div>
+          <p class="pd-res-text">${esc(r.text)}</p>
         </div>`
       : '';
     const qs = d.questions
@@ -850,7 +848,7 @@
       <div class="pd-head">
         <div>
           <h3>${esc(p.full_name)} ${p.won_at ? '<span class="badge won">🎁 G\'olib</span>' : ''}</h3>
-          <div class="muted small">Javoblar: ${p.answered}/${p.total} · To'g'ri: ${p.correct} · ${p.completed ? 'Yakunladi' : 'Jarayonda'}</div>
+          <div class="muted small">Javoblar: ${p.answered}/${p.total} · ${p.completed ? 'Yakunladi' : 'Jarayonda'}</div>
         </div>
         <button class="btn ${p.starred ? 'btn-primary' : 'btn-ghost'} btn-sm" id="pd-star">${p.starred ? '⭐ Yulduzchali' : '☆ Yulduzcha qo\'yish'}</button>
       </div>
@@ -1109,6 +1107,8 @@
           </div>
           <label class="field"><span>Natija matni — shu toifaga chiqqan xodim ko'radi</span>
             <textarea class="cat-text" maxlength="3000" rows="4" placeholder="Masalan: Sizda yetakchilik qobiliyati bor...">${esc(c.result_text)}</textarea></label>
+          <label class="field"><span>Maslahat — o'zini shu toifada ko'rgan, lekin javoblari boshqacha chiqqan xodimga</span>
+            <textarea class="cat-goal" maxlength="3000" rows="3" placeholder="Masalan: Lider bo'lish uchun tashabbus ko'rsating...">${esc(c.goal_text || '')}</textarea></label>
           <div class="cat-actions">
             <button class="btn btn-danger btn-sm" data-cact="del">🗑 O'chirish</button>
             <button class="btn btn-primary btn-sm" data-cact="save">Saqlash</button>
@@ -1133,7 +1133,11 @@
       if (act === 'save') {
         await api('/api/admin/categories/' + id, {
           method: 'PUT',
-          body: { name: card.querySelector('.cat-name').value, result_text: card.querySelector('.cat-text').value },
+          body: {
+            name: card.querySelector('.cat-name').value,
+            result_text: card.querySelector('.cat-text').value,
+            goal_text: card.querySelector('.cat-goal').value,
+          },
         });
         card.classList.remove('dirty');
         toast('Toifa saqlandi ✓');

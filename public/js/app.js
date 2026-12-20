@@ -165,7 +165,7 @@
       <div class="car-dots" ${multi ? '' : 'hidden'}></div>`;
     const track = root.querySelector('.car-track');
     const dots = root.querySelector('.car-dots');
-    const names = vids.map((v, i) => v.name || i + 1 + '-video');
+    const names = vids.map((v, i) => i + 1 + '-video');
     const players = vids.map((v, i) => {
       const slide = document.createElement('div');
       slide.className = 'car-slide';
@@ -485,6 +485,35 @@
       $('done-result').style.setProperty('--c', r.color);
       $('res-name').textContent = r.name;
       $('res-text').textContent = r.text || '';
+      const self = $('res-self');
+      self.hidden = !r.self;
+      if (r.self) {
+        self.className = 'res-self ' + (r.match ? 'match' : 'diff');
+        self.textContent = r.match
+          ? '🎯 O\'zingizni ko\'rgan toifa: ' + r.self.name + ' — mos keldi!'
+          : '🪞 O\'zingizni ko\'rgan toifa: ' + r.self.name;
+      }
+      const bars = $('res-bars');
+      bars.innerHTML = '';
+      (r.counts || []).forEach((c) => {
+        const row = document.createElement('div');
+        row.className = 'res-bar';
+        row.style.setProperty('--c', c.color);
+        const top = document.createElement('div');
+        top.className = 'res-bar-top';
+        const n = document.createElement('span');
+        n.textContent = c.name;
+        const p = document.createElement('b');
+        p.textContent = (c.pct || 0) + '%';
+        top.append(n, p);
+        const bar = document.createElement('div');
+        bar.className = 'res-bar-line';
+        const i = document.createElement('i');
+        bar.appendChild(i);
+        row.append(top, bar);
+        bars.appendChild(row);
+        setTimeout(() => { i.style.width = (c.pct || 0) + '%'; }, 300);
+      });
     }
     $('q-videos').innerHTML = '';
     $('video-list').innerHTML = '';

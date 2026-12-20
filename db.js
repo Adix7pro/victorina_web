@@ -102,6 +102,11 @@ db.transaction(() => {
   if (legacy.length) db.prepare('UPDATE questions SET video_path = NULL, video_url = NULL').run();
 })();
 
+// To'g'ri/xato javob tushunchasi yo'q — barcha variantlar teng
+db.exec('UPDATE options SET is_correct = 0 WHERE is_correct <> 0');
+const catCols = db.prepare('PRAGMA table_info(categories)').all().map((c) => c.name);
+if (!catCols.includes('goal_text')) db.exec("ALTER TABLE categories ADD COLUMN goal_text TEXT NOT NULL DEFAULT ''");
+
 // --- Boshlang'ich toifalar va asosiy savol (faqat bir marta) ---
 db.transaction(() => {
   const seeded = db.prepare("SELECT value FROM settings WHERE key = 'seeded_categories'").get();
@@ -125,6 +130,19 @@ db.transaction(() => {
       );
     }
     db.prepare("INSERT INTO settings (key, value) VALUES ('seeded_categories', '1')").run();
+  }
+  if (!db.prepare("SELECT value FROM settings WHERE key = 'seeded_goals'").get()) {
+    const goals = {
+      'Oddiy xodim':
+        "O'z ishingizni mukammal bilish, intizom va mas'uliyat — ishonchli mutaxassisning asosi. Har bir topshiriqni sifatli bajarishga e'tibor bering.",
+      Lider:
+        "Liderlik — jamoaga yo'l ko'rsatish, tashabbus ko'rsatish va boshqalarni ilhomlantirish. Kichik loyihalarda tashabbusni o'z qo'lingizga olishdan boshlang.",
+      Rahbar:
+        "Rahbar bo'lish uchun qaror qabul qilish, mas'uliyatni o'z zimmangizga olish va natija uchun javob berishni mashq qiling. Rejalashtirish va odamlarni boshqarishni o'rganing.",
+    };
+    const upd = db.prepare("UPDATE categories SET goal_text = ? WHERE name = ? AND goal_text = ''");
+    for (const [name, text] of Object.entries(goals)) upd.run(text, name);
+    db.prepare("INSERT INTO settings (key, value) VALUES ('seeded_goals', '1')").run();
   }
   if (!db.prepare("SELECT id FROM questions WHERE kind = 'main'").get()) {
     db.prepare("INSERT INTO questions (text, position, kind) VALUES (?, 0, 'main')").run(

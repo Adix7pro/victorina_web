@@ -411,3 +411,13 @@ img { max-width: 100%; display: block; }
 .res-label { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #8a8a94; }
 .res-name { font-size: clamp(26px, 7vw, 36px); font-weight: 900; color: var(--c, #ff5000); margin: 4px 0 6px; }
 .res-text { margin: 0; line-height: 1.55; white-space: pre-line; }
+
+.res-self { display: inline-block; margin: 0 0 10px; padding: 5px 12px; border-radius: 99px; font-size: 13px; font-weight: 800; }
+.res-self.match { background: #e8f7ef; color: #18a058; }
+.res-self.diff { background: #f4f1ee; color: #55555e; }
+.res-bars { display: grid; gap: 8px; margin: 4px 0 14px; text-align: left; }
+.res-bar-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+.res-bar-top b { color: var(--c); }
+.res-bar-line { height: 8px; border-radius: 99px; background: #f1ebe7; overflow: hidden; }
+.res-bar-line i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--c); transition: width .9s ease; }
+.result .res-text { text-align: left; }

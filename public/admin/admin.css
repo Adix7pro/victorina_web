@@ -207,7 +207,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--ok); cur
 @media (max-width: 600px) { .modal { padding: 0; align-items: end; } .modal-box { border-radius: 20px 20px 0 0; max-height: 94dvh; padding: 18px 14px; } }
 
 .opt-rows { display: grid; gap: 8px; margin-bottom: 10px; }
-.opt-row { display: grid; grid-template-columns: auto auto 1fr auto auto; gap: 8px; align-items: start; }
+.opt-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: start; }
 .opt-row > .ltr, .opt-row > label.ok, .opt-row > .icon-btn { margin-top: 8px; }
 .opt-row > .icon-btn { margin-top: 4px; }
 .o-main { min-width: 0; }
@@ -399,8 +399,7 @@ a.btn { text-decoration: none; }
   .tab-head h2 { font-size: 20px; }
   /* Ishtirokchilar jadvali: #, To'g'ri, Holat ustunlari yashiriladi */
   #p-table th:nth-child(2), #p-table td:nth-child(2),
-  #p-table th:nth-child(5), #p-table td:nth-child(5),
-  #p-table th:nth-child(6), #p-table td:nth-child(6) { display: none; }
+  #p-table th:nth-child(5), #p-table td:nth-child(5) { display: none; }
   #p-table th, #p-table td { padding-left: 8px; padding-right: 8px; }
   #p-table .prog .bar { width: 46px; }
   .cat-list { grid-template-columns: 1fr; }
@@ -417,3 +416,4 @@ a.btn { text-decoration: none; }
   .card .label { font-size: 11px; }
   .card .value { font-size: 24px; }
 }
+.pd-res-text { white-space: pre-line; margin: 10px 0 0; line-height: 1.55; }

@@ -106,6 +106,7 @@ function loadCategories() {
     id: c.id,
     name: c.name,
     result_text: c.result_text,
+    goal_text: c.goal_text || '',
     color: CAT_COLORS[i % CAT_COLORS.length],
   }));
 }
@@ -208,26 +209,66 @@ function resultContext() {
 }
 function computeResult(answerList, ctx) {
   if (!ctx.cats.length) return null;
+  // Asosiy savol — xodim o'zini qanday ko'radi; qolgan savollar — javoblari qaysi toifaga mos
   const counts = new Map(ctx.cats.map((c) => [c.id, 0]));
   let mainCat = null;
   for (const a of answerList) {
     for (const id of parseIds(a.option_ids)) {
       const c = ctx.optCat.get(id);
       if (!c || !counts.has(c)) continue;
-      counts.set(c, counts.get(c) + 1);
       if (a.question_id === ctx.mainId) mainCat = c;
+      else counts.set(c, counts.get(c) + 1);
     }
   }
-  const total = [...counts.values()].reduce((s, n) => s + n, 0);
-  if (!total) return null;
+  const self = ctx.cats.find((c) => c.id === mainCat) || null;
+  const total = [...counts.values()].reduce((n, x) => n + x, 0);
+  if (!total && !self) return null;
   const max = Math.max(...counts.values());
-  const tied = ctx.cats.filter((c) => counts.get(c.id) === max);
-  const win = tied.find((c) => c.id === mainCat) || tied[0];
-  const mainC = ctx.cats.find((c) => c.id === mainCat) || null;
+  const tied = total ? ctx.cats.filter((c) => counts.get(c.id) === max) : [self];
+  const win = (self && tied.find((c) => c.id === self.id)) || tied[0];
+  const pct = (id) => (total ? Math.round((counts.get(id) / total) * 100) : 0);
+  const match = !!self && self.id === win.id;
+
+  // --- Shaxsiy xulosa ---
+  const q = (c) => '«' + c.name + '»';
+  const parts = [];
+  const list = (arr) => (arr.length > 1 ? arr.slice(0, -1).map(q).join(', ') + ' va ' + q(arr[arr.length - 1]) : q(arr[0]));
+  const isTie = total > 0 && tied.length > 1;
+  if (isTie) {
+    parts.push(
+      (self ? `Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz. ` : '') +
+        `Javoblaringizda ${list(tied)} fazilatlari teng darajada namoyon bo'ldi — siz ko'p qirrali xodimsiz!` +
+        (self && !match ? ` Hozircha ${q(self)} ga mos javoblar — ${pct(self.id)}%.` : '')
+    );
+  } else if (!self) {
+    parts.push(`Javoblaringiz ko'proq ${q(win)} toifasiga mos keladi.`);
+  } else if (!total) {
+    parts.push(`Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz.`);
+  } else if (match && pct(win.id) >= 60) {
+    parts.push(
+      `Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz — javoblaringiz ham aynan shuni tasdiqlaydi! 🎯 ` +
+        `Tanlovlaringizning ${pct(win.id)}% i shu toifaga mos.`
+    );
+  } else if (match) {
+    parts.push(
+      `Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz va javoblaringiz ham ko'proq shunga mos (${pct(win.id)}%). ` +
+        `Lekin boshqa toifalar fazilatlari ham sizda yaqqol ko'rinadi.`
+    );
+  } else {
+    parts.push(
+      `Siz o'zingizni kelajakda ${q(self)} sifatida ko'rasiz, ammo javoblaringiz hozircha ko'proq ${q(win)} ga mos keladi ` +
+        `(${pct(win.id)}%). ${q(self)} ga mos javoblar — ${pct(self.id)}%.`
+    );
+  }
+  if (win.result_text) parts.push(win.result_text);
+  if (self && !match && self.goal_text) parts.push(`${self.name} bo'lish uchun: ${self.goal_text}`);
+
   return {
     category: { id: win.id, name: win.name, result_text: win.result_text, color: win.color },
-    self: mainC ? { id: mainC.id, name: mainC.name, color: mainC.color } : null,
-    counts: ctx.cats.map((c) => ({ id: c.id, name: c.name, color: c.color, count: counts.get(c.id) })),
+    self: self ? { id: self.id, name: self.name, color: self.color } : null,
+    match,
+    text: parts.join('\n\n'),
+    counts: ctx.cats.map((c) => ({ id: c.id, name: c.name, color: c.color, count: counts.get(c.id), pct: pct(c.id) })),
     total,
   };
 }
@@ -320,10 +361,15 @@ function buildStats() {
   // Yakunlaganlarning natija toifalari bo'yicha taqsimoti
   const answersByP = answersGrouped();
   const resCount = new Map(ctx.cats.map((c) => [c.id, []]));
+  const selfMatch = { match: 0, total: 0 };
   for (const p of participants) {
     if (!p.completed_at) continue;
     const r = computeResult(answersByP.get(p.id) || [], ctx);
     if (r && resCount.has(r.category.id)) resCount.get(r.category.id).push(p.first_name + ' ' + p.last_name);
+    if (r && r.self) {
+      selfMatch.total++;
+      if (r.match) selfMatch.match++;
+    }
   }
   const results = ctx.cats.map((c) => ({
     id: c.id,
@@ -362,6 +408,7 @@ function buildStats() {
     },
     questions: qStats,
     results,
+    self_match: selfMatch,
     recent,
   };
 }
@@ -405,7 +452,9 @@ function progressOf(p) {
 }
 function resultOf(pid) {
   const r = computeResult(stmt.answersOf.all(pid), resultContext());
-  return r ? { name: r.category.name, text: r.category.result_text, color: r.category.color, counts: r.counts } : null;
+  return r
+    ? { name: r.category.name, text: r.text, color: r.category.color, counts: r.counts, self: r.self, match: r.match }
+    : null;
 }
 
 app.get('/api/config', (req, res) => {
@@ -622,7 +671,7 @@ function parseQuestionInput(body) {
     options.push({
       id: o.id ? Number(o.id) : null,
       text: t,
-      is_correct: !!o.is_correct,
+      is_correct: false,
       video,
       video_name: videoName,
       category_id: cat,
@@ -775,14 +824,15 @@ app.get('/api/admin/categories', adminAuth, (req, res) => res.json({ categories:
 function cleanCategory(body) {
   const name = String((body && body.name) || '').trim().slice(0, 80);
   const text = String((body && body.result_text) || '').trim().slice(0, 3000);
+  const goal = String((body && body.goal_text) || '').trim().slice(0, 3000);
   if (!name) return { error: 'Toifa nomini kiriting.' };
-  return { name, text };
+  return { name, text, goal };
 }
 app.post('/api/admin/categories', adminAuth, (req, res) => {
   const c = cleanCategory(req.body);
   if (c.error) return res.status(400).json({ error: c.error });
   const pos = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM categories').get().p;
-  const id = db.prepare('INSERT INTO categories (name, result_text, position) VALUES (?, ?, ?)').run(c.name, c.text, pos)
+  const id = db.prepare('INSERT INTO categories (name, result_text, goal_text, position) VALUES (?, ?, ?, ?)').run(c.name, c.text, c.goal, pos)
     .lastInsertRowid;
   syncMainQuestion();
   notifyAdmins('questions');
@@ -791,7 +841,9 @@ app.post('/api/admin/categories', adminAuth, (req, res) => {
 app.put('/api/admin/categories/:id', adminAuth, (req, res) => {
   const c = cleanCategory(req.body);
   if (c.error) return res.status(400).json({ error: c.error });
-  const r = db.prepare('UPDATE categories SET name = ?, result_text = ? WHERE id = ?').run(c.name, c.text, Number(req.params.id));
+  const r = db
+    .prepare('UPDATE categories SET name = ?, result_text = ?, goal_text = ? WHERE id = ?')
+    .run(c.name, c.text, c.goal, Number(req.params.id));
   if (!r.changes) return res.status(404).json({ error: 'Toifa topilmadi.' });
   syncMainQuestion();
   notifyAdmins('questions');
