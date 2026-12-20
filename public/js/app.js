@@ -12,7 +12,7 @@
   };
 
   let token = store.get();
-  let state = { questions: [], answers: {}, idx: 0, participant: null, selection: [], seen: {} };
+  let state = { questions: [], answers: {}, running: {}, idx: 0, participant: null };
 
   async function api(path, opts) {
     opts = opts || {};
@@ -90,6 +90,7 @@
     const data = await api('/api/quiz');
     state.questions = data.questions;
     state.answers = data.answers || {};
+    state.running = data.running || {};
     state.participant = data.participant;
 
     if (data.participant.completed) return showDone();
@@ -106,18 +107,27 @@
     const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([\w-]{11})/);
     return m ? m[1] : null;
   }
+  const mediaLabel = (v, i) => i + 1 + '-' + (v.kind === 'image' ? 'rasm' : 'video');
 
-  // Bitta video pleyer (fayl, YouTube yoki to'g'ridan-to'g'ri havola)
-  function buildPlayer(v, label) {
+  // Katta ko'rinishdagi pleyer (fayl, YouTube yoki havola)
+  function buildPlayer(v) {
     const box = document.createElement('div');
     box.className = 'q-media';
+    if (v.kind === 'image') {
+      const img = document.createElement('img');
+      img.src = v.src;
+      img.alt = '';
+      box.classList.add('is-image');
+      box.appendChild(img);
+      return { el: box, video: null };
+    }
     const yt = v.type !== 'file' && youtubeId(v.src);
     if (yt) {
       const iframe = document.createElement('iframe');
-      iframe.src = 'https://www.youtube-nocookie.com/embed/' + yt + '?rel=0&playsinline=1';
+      iframe.src = 'https://www.youtube-nocookie.com/embed/' + yt + '?rel=0&playsinline=1&autoplay=1';
       iframe.allow = 'accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen';
       iframe.allowFullscreen = true;
-      iframe.title = label || 'Video';
+      iframe.title = 'Video';
       box.appendChild(iframe);
       return { el: box, video: null };
     }
@@ -127,236 +137,169 @@
     video.playsInline = true;
     video.setAttribute('playsinline', '');
     video.preload = 'metadata';
+    if (v.cover) video.poster = v.cover;
     box.appendChild(video);
-
-    const cover = document.createElement('button');
-    cover.type = 'button';
-    cover.className = 'play-cover';
-    cover.setAttribute('aria-label', 'Videoni ko\'rish');
-    cover.innerHTML = '<span class="play-btn">▶</span><span class="play-label"></span>';
-    cover.querySelector('.play-label').textContent = (label ? label + ' — ' : '') + 'ko\'rish uchun bosing';
-    cover.addEventListener('click', () => {
-      cover.remove();
-      const p = video.play();
-      if (p && p.catch) p.catch(() => {});
-    });
-    video.addEventListener('play', () => cover.remove(), { once: true });
-    box.appendChild(cover);
     return { el: box, video };
   }
 
-  // Savol videolari — karusel: tepada video nomi, ‹ › tugmalari, surish (swipe), nuqtalar
-  let carousel = null;
-  function renderCarousel(q) {
-    const box = $('q-videos');
-    box.innerHTML = '';
+  // Galereya kartochkasi: muqova → YouTube rasmi → videodan kadr
+  function buildThumb(v) {
+    const wrap = document.createElement('div');
+    wrap.className = 'thumb-media';
+    const yt = v.type !== 'file' && youtubeId(v.src);
+    if (v.kind === 'image' || v.cover || yt) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.src = v.kind === 'image' ? v.src : v.cover || 'https://i.ytimg.com/vi/' + yt + '/hqdefault.jpg';
+      wrap.appendChild(img);
+    } else if (v.type === 'file') {
+      const vid = document.createElement('video');
+      vid.src = v.src + '#t=1';
+      vid.muted = true;
+      vid.preload = 'metadata';
+      vid.playsInline = true;
+      vid.setAttribute('playsinline', '');
+      wrap.appendChild(vid);
+    }
+    return wrap;
+  }
+
+  function renderGallery(q) {
+    const g = $('gallery');
+    g.innerHTML = '';
     const vids = q.videos || [];
-    if (!vids.length) return null;
-    const multi = vids.length > 1;
-    const root = document.createElement('div');
-    root.className = 'carousel';
-    root.innerHTML = `
-      <div class="car-head">
-        <button type="button" class="car-nav prev" aria-label="Oldingi video" ${multi ? '' : 'hidden'}>‹</button>
-        <div class="car-title"><small class="car-count"></small><b class="car-name"></b></div>
-        <button type="button" class="car-nav next" aria-label="Keyingi video" ${multi ? '' : 'hidden'}>›</button>
-      </div>
-      <div class="car-viewport"><div class="car-track"></div></div>
-      <div class="car-dots" ${multi ? '' : 'hidden'}></div>`;
-    const track = root.querySelector('.car-track');
-    const dots = root.querySelector('.car-dots');
-    const names = vids.map((v, i) => i + 1 + '-video');
-    const players = vids.map((v, i) => {
-      const slide = document.createElement('div');
-      slide.className = 'car-slide';
-      const p = buildPlayer(v, '');
-      slide.appendChild(p.el);
-      track.appendChild(slide);
-      const d = document.createElement('button');
-      d.type = 'button';
-      d.setAttribute('aria-label', names[i]);
-      d.addEventListener('click', () => go(i));
-      dots.appendChild(d);
-      return p;
-    });
-    let cur = 0;
-    function go(i, autoplay) {
-      cur = (i + vids.length) % vids.length;
-      track.style.transform = 'translateX(' + -cur * 100 + '%)';
-      root.querySelector('.car-name').textContent = names[cur];
-      root.querySelector('.car-count').textContent = multi ? cur + 1 + '/' + vids.length : '🎬';
-      [...dots.children].forEach((d, j) => d.classList.toggle('on', j === cur));
-      players.forEach((p, j) => { if (j !== cur && p.video && !p.video.paused) p.video.pause(); });
-      if (autoplay && players[cur].video) {
-        const pr = players[cur].video.play();
-        if (pr && pr.then) pr.then(() => { const c = players[cur].el.querySelector('.play-cover'); if (c) c.remove(); }).catch(() => {});
+    g.hidden = !vids.length;
+    g.dataset.count = String(vids.length);
+    vids.forEach((v, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'thumb' + (v.kind === 'image' ? ' img' : '');
+      b.appendChild(buildThumb(v));
+      const label = document.createElement('span');
+      label.className = 'thumb-label';
+      label.textContent = mediaLabel(v, i);
+      b.appendChild(label);
+      if (v.kind !== 'image') {
+        const play = document.createElement('span');
+        play.className = 'thumb-play';
+        play.textContent = '▶';
+        b.appendChild(play);
       }
-    }
-    players.forEach((p, i) => {
-      if (!p.video) return;
-      p.video.addEventListener('ended', () => {
-        dots.children[i].classList.add('seen');
-        if (i + 1 < vids.length) go(i + 1, true);
-        else $('q-text').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
+      b.setAttribute('aria-label', mediaLabel(v, i) + ' — kattalashtirish');
+      b.addEventListener('click', () => openLightbox(q, i));
+      g.appendChild(b);
     });
-    root.querySelector('.prev').addEventListener('click', () => go(cur - 1));
-    root.querySelector('.next').addEventListener('click', () => go(cur + 1));
-    // Surish (swipe)
-    let sx = null, sy = 0;
-    const vp = root.querySelector('.car-viewport');
-    vp.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
-    vp.addEventListener('touchend', (e) => {
-      if (sx === null || !multi) return;
-      const dx = e.changedTouches[0].clientX - sx;
-      const dy = e.changedTouches[0].clientY - sy;
-      sx = null;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go(cur + (dx < 0 ? 1 : -1));
-    }, { passive: true });
-    box.appendChild(root);
-    go(0);
-    return { go, srcs: vids.map((v) => v.src), root };
   }
 
-  // 1-bosqich: savolning barcha videolari ketma-ket, so'ng "Savolga o'tish"
-  function renderVideoList(q) {
-    const list = $('video-list');
-    list.innerHTML = '';
+  // ---------- Lightbox (katta ekran) ----------
+  let lb = null;
+  function openLightbox(q, i) {
     const vids = q.videos || [];
-    $('stage-title').textContent =
-      vids.length > 1 ? 'Avval ' + vids.length + ' ta videoni ko\'ring, so\'ng savolga o\'ting' : 'Avval videoni ko\'ring, so\'ng savolga o\'ting';
-    const players = vids.map((v, i) => {
-      const item = document.createElement('div');
-      item.className = 'video-item';
-      if (vids.length > 1) {
-        const h = document.createElement('div');
-        h.className = 'video-label';
-        h.textContent = '🎬 ' + (i + 1) + '-video';
-        item.appendChild(h);
-      }
-      const p = buildPlayer(v, vids.length > 1 ? i + 1 + '-video' : '');
-      item.appendChild(p.el);
-      list.appendChild(item);
-      return { item, ...p };
-    });
-    players.forEach((p, i) => {
-      if (!p.video) return;
-      // Bir vaqtda faqat bitta video o'ynasin
-      p.video.addEventListener('play', () => {
-        players.forEach((o) => { if (o !== p && o.video && !o.video.paused) o.video.pause(); });
-      });
-      // Tugagach — keyingi videoga yoki "Savolga o'tish" tugmasiga
-      p.video.addEventListener('ended', () => {
-        p.item.classList.add('seen');
-        const next = players[i + 1];
-        if (next) {
-          next.item.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          if (next.video) {
-            const c = next.el.querySelector('.play-cover');
-            const pr = next.video.play();
-            if (pr && pr.then) pr.then(() => c && c.remove()).catch(() => {});
-          }
-        } else {
-          $('to-question').scrollIntoView({ behavior: 'smooth', block: 'center' });
-          $('to-question').classList.add('pulse');
-        }
-      });
-    });
-  }
-
-  function setStage(stage, q) {
-    const videoStage = stage === 'videos';
-    $('video-stage').hidden = !videoStage;
-    $('q-body').hidden = videoStage;
-    $('next-btn').hidden = videoStage;
-    $('to-question').classList.remove('pulse');
-    $('q-videos').innerHTML = '';
-    $('video-list').innerHTML = '';
-    $('q-videos').hidden = true;
-    $('replay-btn').textContent = '🎬 Videolarni qayta ko\'rish';
-    if (videoStage) {
-      renderVideoList(q);
-    } else {
-      $('video-list').innerHTML = '';
-      $('replay-btn').hidden = !(q.videos || []).length;
-    }
-  }
-
-  $('to-question').addEventListener('click', () => {
-    const q = state.questions[state.idx];
-    state.seen[q.id] = true;
-    setStage('question', q);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  });
-
-  $('replay-btn').addEventListener('click', () => {
-    const q = state.questions[state.idx];
-    const box = $('q-videos');
-    if (box.hidden) {
-      carousel = renderCarousel(q);
-      box.hidden = false;
-      $('replay-btn').textContent = '✕ Videolarni yopish';
-    } else {
-      box.innerHTML = '';
-      box.hidden = true;
-      $('replay-btn').textContent = '🎬 Videolarni qayta ko\'rish';
-    }
-  });
-
-  // Variant videosi uchun oyna
-  function openVideoModal(src, title) {
-    $('vmodal-title').textContent = title;
+    if (!vids.length) return;
+    lb = { q, i: (i + vids.length) % vids.length };
+    const v = vids[lb.i];
+    $('vmodal-title').textContent = mediaLabel(v, lb.i);
+    $('lb-count').textContent = lb.i + 1 + ' / ' + vids.length;
+    $('vmodal-nav').hidden = vids.length < 2;
     const body = $('vmodal-body');
     body.innerHTML = '';
-    const p = buildPlayer({ type: 'file', src }, '');
+    const p = buildPlayer(v);
     body.appendChild(p.el);
     $('vmodal').hidden = false;
     document.body.style.overflow = 'hidden';
     if (p.video) {
       const pr = p.video.play();
-      if (pr && pr.then) pr.then(() => { const c = p.el.querySelector('.play-cover'); if (c) c.remove(); }).catch(() => {});
+      if (pr && pr.catch) pr.catch(() => {});
     }
   }
-  function closeVideoModal() {
+  function closeLightbox() {
     $('vmodal').hidden = true;
     $('vmodal-body').innerHTML = '';
     document.body.style.overflow = '';
+    lb = null;
   }
-  $('vmodal').addEventListener('click', (e) => { if (e.target.closest('[data-vclose]')) closeVideoModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('vmodal').hidden) closeVideoModal(); });
+  $('vmodal').addEventListener('click', (e) => { if (e.target.closest('[data-vclose]')) closeLightbox(); });
+  $('lb-prev').addEventListener('click', () => lb && openLightbox(lb.q, lb.i - 1));
+  $('lb-next').addEventListener('click', () => lb && openLightbox(lb.q, lb.i + 1));
+  document.addEventListener('keydown', (e) => {
+    if ($('vmodal').hidden) return;
+    if (e.key === 'Escape') closeLightbox();
+    if (e.key === 'ArrowLeft' && lb) openLightbox(lb.q, lb.i - 1);
+    if (e.key === 'ArrowRight' && lb) openLightbox(lb.q, lb.i + 1);
+  });
+  // Surish (swipe) bilan almashtirish
+  (function () {
+    let sx = null;
+    const body = $('vmodal-body');
+    body.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
+    body.addEventListener('touchend', (e) => {
+      if (sx === null || !lb) return;
+      const dx = e.changedTouches[0].clientX - sx;
+      sx = null;
+      if (Math.abs(dx) > 60) openLightbox(lb.q, lb.i + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+  })();
+
+  // ---------- Taymer ----------
+  let timerId = null;
+  let deadline = 0;
+  let limitMs = 0;
+  let busy = false;
+  function stopTimer() {
+    clearInterval(timerId);
+    timerId = null;
+  }
+  function startTimer(q, remaining, limit) {
+    stopTimer();
+    limitMs = limit;
+    deadline = Date.now() + remaining;
+    $('timer').hidden = false;
+    const tick = () => {
+      const left = Math.max(0, deadline - Date.now());
+      $('timer-num').textContent = Math.ceil(left / 1000);
+      $('timer-bar').style.width = (left / limitMs) * 100 + '%';
+      $('timer').classList.toggle('warn', left <= 5000);
+      if (left <= 0) {
+        stopTimer();
+        submit(q, null);
+      }
+    };
+    tick();
+    timerId = setInterval(tick, 100);
+  }
+
+  function updateScore() {
+    const p = state.participant;
+    $('score').textContent = p && p.points != null ? fmtPts(p.points) : '0';
+  }
+  const fmtPts = (n) => (Math.round(n * 10) / 10).toString().replace('.', ',');
 
   function renderQuestion() {
+    stopTimer();
+    busy = false;
     const q = state.questions[state.idx];
     const total = state.questions.length;
-    state.selection = (state.answers[q.id] || []).slice();
+    const ans = state.answers[q.id];
 
     $('q-counter').textContent = 'Savol ' + (state.idx + 1) + '/' + total;
     const answeredCount = state.questions.filter((x) => state.answers[x.id]).length;
     $('progress-bar').style.width = Math.round((answeredCount / total) * 100) + '%';
     $('q-text').textContent = q.text;
-    $('q-hint').hidden = !q.multiple;
     $('quiz-error').textContent = '';
-    const hasVideos = (q.videos || []).length > 0;
-    $('video-stage').hidden = true;
-    $('video-list').innerHTML = '';
-    $('q-body').hidden = false;
-    $('next-btn').hidden = false;
-    $('replay-btn').hidden = true;
-    $('q-videos').hidden = !hasVideos;
-    carousel = hasVideos ? renderCarousel(q) : null;
+    $('feedback').hidden = true;
+    $('timer').hidden = true;
+    updateScore();
+    renderGallery(q);
 
     const wrap = $('options');
     wrap.innerHTML = '';
     wrap.setAttribute('aria-label', q.text);
     q.options.forEach((o, i) => {
-      const line = document.createElement('div');
-      line.className = 'option-line';
-
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'option' + (q.multiple ? ' multi' : '');
+      b.className = 'option k' + (i % 4);
       b.dataset.id = o.id;
-      b.setAttribute('role', q.multiple ? 'checkbox' : 'radio');
       const letter = document.createElement('span');
       letter.className = 'letter';
       letter.textContent = LETTERS[i] || i + 1;
@@ -364,30 +307,23 @@
       t.className = 'otext';
       t.textContent = o.text;
       b.append(letter, t);
-      b.addEventListener('click', () => toggleOption(q, o.id));
-      line.appendChild(b);
-
-      if (o.video) {
-        const vb = document.createElement('button');
-        vb.type = 'button';
-        vb.className = 'ovideo';
-        const k = carousel ? carousel.srcs.indexOf(o.video) : -1;
-        vb.innerHTML = '<span aria-hidden="true">▶</span><small>' + (k > -1 ? k + 1 + '-video' : 'Video') + '</small>';
-        vb.setAttribute('aria-label', (LETTERS[i] || i + 1) + ' variant videosini ko\'rish');
-        vb.addEventListener('click', () => {
-          if (k > -1 && carousel) {
-            carousel.go(k, true);
-            carousel.root.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          } else openVideoModal(o.video, (LETTERS[i] || i + 1) + '. ' + o.text);
-        });
-        line.appendChild(vb);
-      }
-      wrap.appendChild(line);
+      b.addEventListener('click', () => submit(q, o.id));
+      wrap.appendChild(b);
     });
-    paintSelection();
 
-    $('prev-btn').style.visibility = state.idx === 0 ? 'hidden' : 'visible';
-    $('next-btn').textContent = state.idx === total - 1 ? 'Yakunlash ✓' : 'Keyingi →';
+    $('answer-note').textContent = 'Bosganingizdan so\'ng javob berish uchun ' + q.time_limit + ' soniya beriladi. Tezroq javob — ko\'proq ball!';
+    const zone = $('answer-zone');
+    zone.classList.remove('open', 'answered');
+
+    if (ans) {
+      showAnswered(q, ans, false);
+    } else if (state.running[q.id] != null) {
+      // Taymer avval boshlangan (sahifa yangilangan) — davom etadi
+      openOptions(q, state.running[q.id], q.time_limit * 1000);
+    }
+
+    $('next-btn').hidden = !ans;
+    $('next-btn').textContent = state.idx === total - 1 ? 'Yakunlash ✓' : 'Keyingi savol →';
 
     const dots = $('dots');
     dots.innerHTML = '';
@@ -401,90 +337,130 @@
     }
   }
 
-  function toggleOption(q, id) {
-    if (q.multiple) {
-      const i = state.selection.indexOf(id);
-      if (i > -1) state.selection.splice(i, 1);
-      else state.selection.push(id);
-    } else {
-      state.selection = [id];
-    }
-    $('quiz-error').textContent = '';
-    paintSelection();
+  function openOptions(q, remaining, limit) {
+    $('answer-zone').classList.add('open');
+    if (remaining <= 0) return submit(q, null);
+    startTimer(q, remaining, limit);
   }
 
-  function paintSelection() {
-    document.querySelectorAll('#options .option').forEach((el) => {
-      const on = state.selection.includes(Number(el.dataset.id));
-      el.classList.toggle('selected', on);
-      el.setAttribute('aria-checked', on ? 'true' : 'false');
-    });
-  }
-
-  function sameSet(a, b) {
-    if (!a || !b || a.length !== b.length) return false;
-    return a.every((x) => b.includes(x));
-  }
-
-  $('next-btn').addEventListener('click', async () => {
+  $('answer-btn').addEventListener('click', async () => {
     const q = state.questions[state.idx];
-    if (!state.selection.length) {
-      $('quiz-error').textContent = 'Iltimos, javobni belgilang.';
-      return;
-    }
-    const btn = $('next-btn');
+    const btn = $('answer-btn');
     btn.disabled = true;
+    $('quiz-error').textContent = '';
     try {
-      if (!sameSet(state.selection, state.answers[q.id])) {
-        const res = await api('/api/answer', { method: 'POST', body: { question_id: q.id, option_ids: state.selection } });
-        state.answers[q.id] = state.selection.slice();
-        state.participant = res.participant;
-      }
-      const isLast = state.idx === state.questions.length - 1;
-      if (isLast) {
-        const unanswered = state.questions.findIndex((x) => !state.answers[x.id]);
-        if (unanswered > -1) {
-          state.idx = unanswered;
-          renderQuestion();
-          $('quiz-error').textContent = 'Bu savolga hali javob berilmagan.';
-          return;
-        }
-        const res = await api('/api/finish', { method: 'POST' });
-        state.participant = res.participant;
-        showDone();
-      } else {
-        state.idx++;
+      const r = await api('/api/start', { method: 'POST', body: { question_id: q.id } });
+      if (r.answer) {
+        state.answers[q.id] = r.answer;
+        if (r.participant) state.participant = r.participant;
         renderQuestion();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
       }
+      openOptions(q, r.remaining_ms, r.limit_ms);
     } catch (e) {
-      if (e.status === 401) { store.clear(); location.reload(); return; }
-      if (e.data && e.data.participant && e.data.participant.completed) return showDone();
-      if (/yakunlagansiz/.test(e.message)) return showDone();
-      if (e.status === 404) { await loadQuiz().catch(() => {}); }
-      $('quiz-error').textContent = e.message;
+      handleError(e);
     } finally {
       btn.disabled = false;
     }
   });
 
-  $('prev-btn').addEventListener('click', () => {
-    if (state.idx > 0) {
-      state.idx--;
+  async function submit(q, optionId) {
+    if (busy || state.answers[q.id]) return;
+    busy = true;
+    stopTimer();
+    document.querySelectorAll('#options .option').forEach((b) => {
+      b.disabled = true;
+      if (optionId && Number(b.dataset.id) === optionId) b.classList.add('selected');
+    });
+    try {
+      const body = optionId ? { question_id: q.id, option_ids: [optionId] } : { question_id: q.id, timeout: true };
+      const r = await api('/api/answer', { method: 'POST', body });
+      state.answers[q.id] = r.answer;
+      delete state.running[q.id];
+      state.participant = r.participant;
+      showAnswered(q, r.answer, true);
+      $('next-btn').hidden = false;
+      updateScore();
+      const answeredCount = state.questions.filter((x) => state.answers[x.id]).length;
+      $('progress-bar').style.width = Math.round((answeredCount / state.questions.length) * 100) + '%';
+      const dot = $('dots').children[state.idx];
+      if (dot) dot.classList.add('ans');
+    } catch (e) {
+      busy = false;
+      document.querySelectorAll('#options .option').forEach((b) => { b.disabled = false; });
+      handleError(e);
+    }
+  }
+
+  function showAnswered(q, ans, fresh) {
+    stopTimer();
+    $('timer').hidden = true;
+    const zone = $('answer-zone');
+    zone.classList.add('open', 'answered');
+    document.querySelectorAll('#options .option').forEach((b) => {
+      b.disabled = true;
+      const chosen = (ans.option_ids || []).includes(Number(b.dataset.id));
+      b.classList.toggle('selected', chosen);
+      b.classList.toggle('dim', !chosen);
+    });
+    const fb = $('feedback');
+    fb.hidden = false;
+    fb.className = 'feedback' + (ans.timed_out ? ' late' : '') + (fresh ? ' pop' : '');
+    if (ans.timed_out) {
+      fb.innerHTML = '<div class="fb-big">⏱ Vaqt tugadi</div><div class="fb-sub">Bu savol uchun 0 ball</div>';
+    } else {
+      const sec = ans.time_ms != null ? (Math.round(ans.time_ms / 100) / 10).toString().replace('.', ',') : '';
+      fb.innerHTML =
+        '<div class="fb-big">+' + fmtPts(ans.points) + ' ball</div>' +
+        '<div class="fb-sub">⚡ Tezlik: +' + fmtPts(ans.time_points) + (sec ? ' (' + sec + ' soniya)' : '') +
+        ' &nbsp;·&nbsp; ✅ Javob: +' + fmtPts(ans.cat_points) + '</div>';
+    }
+  }
+
+  function handleError(e) {
+    if (e.status === 401) { store.clear(); location.reload(); return; }
+    if (e.data && e.data.participant && e.data.participant.completed) return showDone();
+    if (/yakunlagansiz/.test(e.message)) return showDone();
+    $('quiz-error').textContent = e.message;
+  }
+
+  $('next-btn').addEventListener('click', async () => {
+    const total = state.questions.length;
+    const btn = $('next-btn');
+    if (state.idx < total - 1) {
+      state.idx++;
       renderQuestion();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const unanswered = state.questions.findIndex((x) => !state.answers[x.id]);
+    if (unanswered > -1) {
+      state.idx = unanswered;
+      renderQuestion();
+      $('quiz-error').textContent = 'Bu savolga hali javob berilmagan.';
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const res = await api('/api/finish', { method: 'POST' });
+      state.participant = res.participant;
+      showDone();
+    } catch (e) {
+      handleError(e);
+    } finally {
+      btn.disabled = false;
     }
   });
 
-  // ---------- Yakun ----------
   // Yakundan keyin darhol registratsiya oynasiga qaytish (keyingi xodim shu qurilmadan kira oladi)
   function goHome() {
     token = null;
     store.clear();
-    state = { questions: [], answers: {}, idx: 0, participant: null, selection: [], seen: {} };
+    stopTimer();
+    state = { questions: [], answers: {}, running: {}, idx: 0, participant: null };
     $('reg-form').reset();
     $('reg-error').textContent = '';
-    $('q-videos').innerHTML = '';
-    $('video-list').innerHTML = '';
+    $('gallery').innerHTML = '';
     show('view-register');
     setTimeout(() => $('first_name').focus(), 50);
   }
@@ -500,6 +476,7 @@
     if (r) {
       $('done-result').style.setProperty('--c', r.color);
       $('res-name').textContent = r.name;
+      $('res-points').textContent = '⭐ Jami ball: ' + fmtPts(p.points || 0);
       $('res-text').textContent = r.text || '';
       const self = $('res-self');
       self.hidden = !r.self;
@@ -531,8 +508,7 @@
         setTimeout(() => { i.style.width = (c.pct || 0) + '%'; }, 300);
       });
     }
-    $('q-videos').innerHTML = '';
-    $('video-list').innerHTML = '';
+    $('gallery').innerHTML = '';
     show('view-done');
     confetti();
   }

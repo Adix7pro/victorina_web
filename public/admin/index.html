@@ -38,6 +38,7 @@
         <button data-tab="questions">❓ <span>Savollar</span></button>
         <button data-tab="categories">🏷️ <span>Toifalar</span></button>
         <button data-tab="participants">👥 <span>Ishtirokchilar</span></button>
+        <button data-tab="matrix">📋 <span>Javoblar</span></button>
         <button data-tab="draw">🎁 <span>Generatsiya</span></button>
         <button data-tab="qr">📱 <span>QR kod</span></button>
         <button data-tab="tablo">📺 <span>Tablo</span></button>
@@ -56,6 +57,7 @@
           <button class="btn btn-ghost btn-sm" id="fullscreen">⛶ To'liq ekran</button>
         </div>
         <div class="cards" id="stat-cards"></div>
+        <div class="leader-box" id="leaderboard"></div>
         <div class="stats-grid">
           <div id="stat-questions" class="stat-questions"></div>
           <aside class="feed-box">
@@ -101,6 +103,24 @@
       </section>
 
       <!-- Ishtirokchilar -->
+      <section id="tab-matrix" class="tab" hidden>
+        <div class="tab-head">
+          <h2>Javoblar jadvali</h2>
+          <span class="muted small">Kim qaysi savolda qaysi javobni belgiladi — real vaqtda</span>
+        </div>
+        <div class="toolbar">
+          <input type="search" id="m-search" placeholder="Ism bo'yicha qidirish..." />
+          <select id="m-sort">
+            <option value="points">Ball bo'yicha</option>
+            <option value="new">Yangi kelganlar</option>
+            <option value="name">Ism bo'yicha</option>
+          </select>
+        </div>
+        <div class="m-legend" id="m-legend"></div>
+        <div class="table-wrap m-wrap"><table class="mtable" id="m-table"></table></div>
+        <p class="empty" id="m-empty" hidden>Hali ishtirokchilar yo'q</p>
+      </section>
+
       <section id="tab-participants" class="tab" hidden>
         <div class="tab-head">
           <h2>Ishtirokchilar</h2>
@@ -124,6 +144,7 @@
                 <th>#</th>
                 <th>Ism familiya</th>
                 <th>Javoblar</th>
+                <th>Ball</th>
                 <th>Holat</th>
                 <th class="hide-sm">Vaqt</th>
               </tr>

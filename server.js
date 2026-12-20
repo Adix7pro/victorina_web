@@ -114,6 +114,7 @@ function loadCategories() {
     name: c.name,
     result_text: c.result_text,
     goal_text: c.goal_text || '',
+    points: Number(c.points) || 0,
     color: CAT_COLORS[i % CAT_COLORS.length],
   }));
 }
@@ -161,10 +162,12 @@ function loadQuestions(forAdmin) {
   for (const v of stmt.videosAll.all()) {
     const b = byQ.get(v.question_id);
     if (!b) continue;
+    const cover = v.cover_path ? '/uploads/' + v.cover_path : null;
+    const kind = v.kind === 'image' ? 'image' : 'video';
     b.videos.push(
       v.video_path
-        ? { id: v.id, type: 'file', src: '/uploads/' + v.video_path, file: v.video_path, name: v.video_name || null }
-        : { id: v.id, type: 'url', src: v.video_url, name: v.video_name || null }
+        ? { id: v.id, type: 'file', kind, src: '/uploads/' + v.video_path, file: v.video_path, name: v.video_name || null, cover, cover_file: v.cover_path || null }
+        : { id: v.id, type: 'url', kind: 'video', src: v.video_url, name: v.video_name || null, cover, cover_file: v.cover_path || null }
     );
   }
   return qs.map((q, i) => {
@@ -174,8 +177,9 @@ function loadQuestions(forAdmin) {
       number: i + 1,
       kind: q.kind === 'main' ? 'main' : 'normal',
       text: q.text,
+      time_limit: Number(q.time_limit) || 20,
       videos: b.videos,
-      multiple: b.correct > 1,
+      multiple: false,
       options: b.options,
     };
   });
@@ -276,7 +280,13 @@ function participantSummary(p, totalQuestions, answersByP, cmap, ctx) {
   let correct = 0;
   for (const a of list) if (isCorrect(parseIds(a.option_ids), cmap.get(a.question_id))) correct++;
   const r = computeResult(list, ctx);
+  const cpm = ctx.cpm || catPointsMap();
+  const det = list.map((a) => answerDetail(a, cpm));
+  const timed = det.filter((d) => !d.timed_out && d.time_ms != null);
   return {
+    points: round2(det.reduce((n, d) => n + d.points, 0)),
+    avg_time_ms: timed.length ? Math.round(timed.reduce((n, d) => n + d.time_ms, 0) / timed.length) : null,
+    timeouts: det.filter((d) => d.timed_out).length,
     id: p.id,
     first_name: p.first_name,
     last_name: p.last_name,
@@ -289,7 +299,7 @@ function participantSummary(p, totalQuestions, answersByP, cmap, ctx) {
     answered: list.length,
     correct,
     total: totalQuestions,
-    result: r ? { name: r.category.name, color: r.category.color } : null,
+    result: r ? { id: r.category.id, name: r.category.name, color: r.category.color } : null,
     self: r && r.self ? r.self.name : null,
   };
 }
@@ -307,6 +317,7 @@ function allParticipants() {
   const total = stmt.countQuestions.get().n;
   const cmap = correctMap();
   const ctx = resultContext();
+  ctx.cpm = catPointsMap();
   const answersByP = answersGrouped();
   return stmt.participants.all().map((p) => participantSummary(p, total, answersByP, cmap, ctx));
 }
@@ -333,7 +344,18 @@ function buildStats() {
       for (const id of ids) if (counts.has(id)) counts.get(id).push(names.get(a.participant_id) || '?');
     }
     const hasCorrect = q.options.some((o) => o.is_correct);
+    const timed = list.filter((a) => !a.timed_out && a.time_ms != null);
+    const catPicks = new Map(ctx.cats.map((c) => [c.id, 0]));
+    for (const a of list) for (const id of parseIds(a.option_ids)) {
+      const c = ctx.optCat.get(id);
+      if (c && catPicks.has(c)) catPicks.set(c, catPicks.get(c) + 1);
+    }
     return {
+      avg_time_ms: timed.length ? Math.round(timed.reduce((n, a) => n + a.time_ms, 0) / timed.length) : null,
+      timeouts: list.filter((a) => a.timed_out).length,
+      time_limit: q.time_limit,
+      videos: q.videos.length,
+      cat_picks: ctx.cats.map((c) => ({ id: c.id, name: c.name, color: c.color, count: catPicks.get(c.id) })),
       id: q.id,
       number: q.number,
       kind: q.kind,
@@ -380,6 +402,18 @@ function buildStats() {
   const qNumber = new Map(questions.map((q) => [q.id, q.number]));
   const optText = new Map();
   questions.forEach((q) => q.options.forEach((o) => optText.set(o.id, o.text)));
+  // Reyting (ball bo'yicha) va umumiy ko'rsatkichlar
+  ctx.cpm = catPointsMap();
+  const summaries = participants.map((p) => participantSummary(p, questions.length, answersByP, cmap, ctx));
+  const leaderboard = summaries
+    .filter((p) => p.answered > 0)
+    .sort((a, b) => b.points - a.points || (a.avg_time_ms || 1e9) - (b.avg_time_ms || 1e9))
+    .slice(0, 10)
+    .map((p) => ({ id: p.id, name: p.full_name, points: p.points, answered: p.answered, total: p.total, avg_time_ms: p.avg_time_ms, result: p.result, completed: p.completed }));
+  const done = summaries.filter((p) => p.completed);
+  const timedAll = answers.filter((a) => !a.timed_out && a.time_ms != null);
+  const topRes = results.slice().sort((a, b) => b.count - a.count)[0];
+
   const recent = answers
     .slice()
     .sort((a, b) => (a.answered_at < b.answered_at ? 1 : a.answered_at > b.answered_at ? -1 : b.id - a.id))
@@ -390,8 +424,14 @@ function buildStats() {
       return {
         name: names.get(a.participant_id) || '?',
         question: qNumber.get(a.question_id),
-        answer: ids.map((id) => optText.get(id)).filter(Boolean).join(', '),
+        answer: a.timed_out ? '⏱ vaqt tugadi' : ids.map((id) => optText.get(id)).filter(Boolean).join(', '),
         correct: set && set.size ? isCorrect(ids, set) : null,
+        points: answerDetail(a, ctx.cpm).points,
+        time_ms: a.timed_out ? null : a.time_ms,
+        category: (() => {
+          const c = ids.length ? catById.get(ctx.optCat.get(ids[0])) : null;
+          return c ? { name: c.name, color: c.color } : null;
+        })(),
         at: a.answered_at,
       };
     });
@@ -403,7 +443,14 @@ function buildStats() {
       starred: participants.filter((p) => p.starred).length,
       questions: questions.length,
       answers: answers.length,
+      in_progress: summaries.filter((p) => !p.completed && p.answered > 0).length,
+      avg_points: done.length ? round2(done.reduce((n, p) => n + p.points, 0) / done.length) : 0,
+      max_points: summaries.reduce((m, p) => Math.max(m, p.points), 0),
+      avg_time_ms: timedAll.length ? Math.round(timedAll.reduce((n, a) => n + a.time_ms, 0) / timedAll.length) : null,
+      timeouts: answers.filter((a) => a.timed_out).length,
+      top_category: topRes && topRes.count ? { name: topRes.name, color: topRes.color, count: topRes.count } : null,
     },
+    leaderboard,
     questions: qStats,
     results,
     self_match: selfMatch,
@@ -421,8 +468,8 @@ const upload = multer({
   }),
   limits: { fileSize: MAX_VIDEO_MB * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (/^video\//.test(file.mimetype)) cb(null, true);
-    else cb(new Error('Faqat video fayl yuklash mumkin'));
+    if (/^(video|image)\//.test(file.mimetype)) cb(null, true);
+    else cb(new Error('Faqat video yoki rasm yuklash mumkin'));
   },
 });
 
@@ -446,7 +493,12 @@ function progressOf(p) {
     answered,
     total,
     result: p.completed_at ? resultOf(p.id) : null,
+    points: pointsOf(p.id),
   };
+}
+function pointsOf(pid) {
+  const cpm = catPointsMap();
+  return round2(stmt.answersOf.all(pid).reduce((n, a) => n + answerDetail(a, cpm).points, 0));
 }
 function resultOf(pid) {
   const r = computeResult(stmt.answersOf.all(pid), resultContext());
@@ -478,11 +530,62 @@ app.get('/api/me', participantAuth, (req, res) => {
   res.json({ participant: progressOf(req.participant) });
 });
 
+// ---------- Taymer va ball (Kahoot uslubi) ----------
+// Tezlik bali: darhol javob — TIME_POINTS_MAX, vaqt oxirida — yarmi, vaqt tugasa — 0.
+// Toifa bali: tanlangan variant toifasining bali (Oddiy xodim 1, Lider 2, Rahbar 3 — Toifalar bo'limida o'zgartiriladi).
+const TIME_POINTS_MAX = Math.max(0, Number(process.env.TIME_POINTS_MAX) || 3);
+const GRACE_MS = 1500; // tarmoq kechikishi uchun
+const startStmt = {
+  get: db.prepare('SELECT started_ms FROM question_starts WHERE participant_id = ? AND question_id = ?'),
+  ins: db.prepare('INSERT OR IGNORE INTO question_starts (participant_id, question_id, started_ms) VALUES (?, ?, ?)'),
+  answer: db.prepare('SELECT * FROM answers WHERE participant_id = ? AND question_id = ?'),
+};
+function catPointsMap() {
+  const pts = new Map(loadCategories().map((c) => [c.id, c.points]));
+  const m = new Map();
+  for (const o of stmt.options.all()) m.set(o.id, o.category_id && pts.has(o.category_id) ? pts.get(o.category_id) : 0);
+  return m;
+}
+const round2 = (n) => Math.round(n * 100) / 100;
+function answerDetail(a, cpm) {
+  if (!a) return null;
+  const ids = parseIds(a.option_ids);
+  const catPts = ids.reduce((n, id) => n + (cpm.get(id) || 0), 0);
+  return {
+    option_ids: ids,
+    time_ms: a.time_ms,
+    timed_out: !!a.timed_out,
+    time_points: round2(a.time_points || 0),
+    cat_points: round2(catPts),
+    points: round2((a.time_points || 0) + catPts),
+  };
+}
+function limitOf(q) {
+  return (Number(q.time_limit) || 20) * 1000;
+}
+function saveAnswer(p, q, ids, timedOut, elapsed) {
+  const limit = limitOf(q);
+  const tp = timedOut ? 0 : round2(TIME_POINTS_MAX * (1 - 0.5 * Math.min(1, Math.max(0, elapsed) / limit)));
+  db.prepare(
+    `INSERT OR IGNORE INTO answers (participant_id, question_id, option_ids, time_ms, time_points, timed_out)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(p.id, q.id, JSON.stringify(timedOut ? [] : ids), Math.round(Math.min(elapsed, limit)), tp, timedOut ? 1 : 0);
+}
+
 app.get('/api/quiz', participantAuth, (req, res) => {
+  const p = req.participant;
   const questions = loadQuestions(false);
+  const cpm = catPointsMap();
   const answers = {};
-  for (const a of stmt.answersOf.all(req.participant.id)) answers[a.question_id] = parseIds(a.option_ids);
-  res.json({ participant: progressOf(req.participant), questions, answers });
+  for (const a of stmt.answersOf.all(p.id)) answers[a.question_id] = answerDetail(a, cpm);
+  // Boshlangan, lekin javob berilmagan savollar uchun qolgan vaqt
+  const running = {};
+  for (const q of questions) {
+    if (answers[q.id]) continue;
+    const st = startStmt.get.get(p.id, q.id);
+    if (st) running[q.id] = Math.max(0, q.time_limit * 1000 - (Date.now() - st.started_ms));
+  }
+  res.json({ participant: progressOf(p), questions, answers, running, time_points_max: TIME_POINTS_MAX });
 });
 
 function markCompletedIfDone(p) {
@@ -495,27 +598,62 @@ function markCompletedIfDone(p) {
   return false;
 }
 
+function questionFor(req, res) {
+  const p = req.participant;
+  if (p.completed_at) {
+    res.status(400).json({ error: 'Siz viktorinani yakunlagansiz.' });
+    return null;
+  }
+  const q = stmt.question.get(Number(req.body.question_id));
+  if (!q || q.kind === 'main') {
+    res.status(404).json({ error: 'Savol topilmadi.' });
+    return null;
+  }
+  return q;
+}
+function answerResponse(p, q, extra) {
+  const a = startStmt.answer.get(p.id, q.id);
+  const done = markCompletedIfDone(p);
+  return { ok: true, answer: answerDetail(a, catPointsMap()), participant: progressOf(stmt.participant.get(p.id)), completed: done, ...extra };
+}
+
+// "Javob berish" bosildi — taymer serverda boshlanadi
+app.post('/api/start', participantAuth, (req, res) => {
+  const p = req.participant;
+  const q = questionFor(req, res);
+  if (!q) return;
+  if (startStmt.answer.get(p.id, q.id)) return res.json(answerResponse(p, q, { already: true }));
+  startStmt.ins.run(p.id, q.id, Date.now());
+  const started = startStmt.get.get(p.id, q.id).started_ms;
+  const remaining = limitOf(q) - (Date.now() - started);
+  if (remaining <= -GRACE_MS) {
+    saveAnswer(p, q, [], true, limitOf(q));
+    notifyAdmins('answer', { participant_id: p.id });
+    return res.json(answerResponse(p, q, { timed_out: true }));
+  }
+  notifyAdmins('start', { participant_id: p.id });
+  res.json({ ok: true, remaining_ms: Math.max(0, remaining), limit_ms: limitOf(q) });
+});
+
 app.post('/api/answer', participantAuth, (req, res) => {
   const p = req.participant;
-  if (p.completed_at) return res.status(400).json({ error: 'Siz viktorinani yakunlagansiz.' });
-  const qid = Number(req.body.question_id);
-  const q = stmt.question.get(qid);
-  if (!q || q.kind === 'main') return res.status(404).json({ error: 'Savol topilmadi.' });
+  const q = questionFor(req, res);
+  if (!q) return;
+  // Javob bir marta beriladi — o'zgartirib bo'lmaydi
+  if (startStmt.answer.get(p.id, q.id)) return res.json(answerResponse(p, q, { already: true }));
 
-  const valid = new Set(stmt.optionsOf.all(qid).map((o) => o.id));
+  const st = startStmt.get.get(p.id, q.id);
+  const elapsed = st ? Date.now() - st.started_ms : limitOf(q);
+  const valid = new Set(stmt.optionsOf.all(q.id).map((o) => o.id));
   const ids = [...new Set((Array.isArray(req.body.option_ids) ? req.body.option_ids : []).map(Number))].filter((id) =>
     valid.has(id)
-  );
-  if (ids.length === 0) return res.status(400).json({ error: 'Javobni tanlang.' });
+  ).slice(0, 1);
+  const timedOut = !!req.body.timeout || elapsed > limitOf(q) + GRACE_MS;
+  if (!timedOut && ids.length === 0) return res.status(400).json({ error: 'Javobni tanlang.' });
 
-  db.prepare(
-    `INSERT INTO answers (participant_id, question_id, option_ids) VALUES (?, ?, ?)
-     ON CONFLICT(participant_id, question_id) DO UPDATE SET option_ids = excluded.option_ids, answered_at = datetime('now')`
-  ).run(p.id, qid, JSON.stringify(ids));
-
-  const done = markCompletedIfDone(p);
+  saveAnswer(p, q, ids, timedOut, elapsed);
   notifyAdmins('answer', { participant_id: p.id });
-  res.json({ ok: true, participant: progressOf(stmt.participant.get(p.id)), completed: done });
+  res.json(answerResponse(p, q, {}));
 });
 
 app.post('/api/finish', participantAuth, (req, res) => {
@@ -582,19 +720,21 @@ function validFile(name) {
 }
 
 const refStmt = db.prepare(
-  'SELECT 1 FROM question_videos WHERE video_path = ? UNION ALL SELECT 1 FROM options WHERE video_path = ? LIMIT 1'
+  `SELECT 1 FROM question_videos WHERE video_path = ?1 OR cover_path = ?1
+   UNION ALL SELECT 1 FROM options WHERE video_path = ?1 LIMIT 1`
 );
 function filesOfQuestion(qid) {
   return db
     .prepare(
-      `SELECT video_path AS f FROM question_videos WHERE question_id = ? AND video_path IS NOT NULL
-       UNION SELECT video_path FROM options WHERE question_id = ? AND video_path IS NOT NULL`
+      `SELECT video_path AS f FROM question_videos WHERE question_id = ?1 AND video_path IS NOT NULL
+       UNION SELECT cover_path FROM question_videos WHERE question_id = ?1 AND cover_path IS NOT NULL
+       UNION SELECT video_path FROM options WHERE question_id = ?1 AND video_path IS NOT NULL`
     )
-    .all(qid, qid)
+    .all(qid)
     .map((r) => r.f);
 }
 function removeUnreferenced(files) {
-  for (const f of files) if (f && !refStmt.get(f, f)) removeUpload(f);
+  for (const f of files) if (f && !refStmt.get(f)) removeUpload(f);
 }
 
 // Hech qayerga biriktirilmagan, 24 soatdan eski fayllarni tozalash
@@ -604,6 +744,7 @@ function sweepUploads() {
       db
         .prepare(
           `SELECT video_path AS f FROM question_videos WHERE video_path IS NOT NULL
+           UNION SELECT cover_path FROM question_videos WHERE cover_path IS NOT NULL
            UNION SELECT video_path FROM options WHERE video_path IS NOT NULL`
         )
         .all()
@@ -631,7 +772,12 @@ app.post('/api/admin/upload', adminAuth, (req, res) => {
     // multer asl nomni latin1 sifatida beradi — UTF-8 ga o'giramiz (kirill/o'zbek harflari uchun)
     let name = req.file.originalname || '';
     try { name = Buffer.from(name, 'latin1').toString('utf8'); } catch (e) { /* ignore */ }
-    res.json({ file: req.file.filename, src: '/uploads/' + req.file.filename, name: name.slice(0, 200) });
+    res.json({
+      file: req.file.filename,
+      src: '/uploads/' + req.file.filename,
+      name: name.slice(0, 200),
+      kind: /^image\//.test(req.file.mimetype) ? 'image' : 'video',
+    });
   });
 });
 
@@ -646,11 +792,13 @@ function parseQuestionInput(body) {
     if (v && v.file) {
       const f = validFile(v.file);
       if (!f) return { error: 'Video fayl topilmadi. Uni qayta yuklang.' };
-      videos.push({ file: f, url: null, name: v.name ? String(v.name).slice(0, 200) : null });
+      const isImg = /\.(jpe?g|png|gif|webp|avif|heic|bmp)$/i.test(f);
+      const cover = v.cover ? validFile(v.cover) : null;
+      videos.push({ file: f, url: null, name: v.name ? String(v.name).slice(0, 200) : null, kind: isImg ? 'image' : 'video', cover: isImg ? null : cover });
     } else if (v && v.url) {
       const u = String(v.url).trim().slice(0, 1000);
       if (!/^https?:\/\//i.test(u)) return { error: 'Video havolasi http:// yoki https:// bilan boshlanishi kerak.' };
-      videos.push({ file: null, url: u, name: v.name ? String(v.name).slice(0, 200) : null });
+      videos.push({ file: null, url: u, name: v.name ? String(v.name).slice(0, 200) : null, kind: 'video', cover: v.cover ? validFile(v.cover) : null });
     }
   }
   if (videos.length > 20) return { error: 'Bitta savolga ko\'pi bilan 20 ta video qo\'shish mumkin.' };
@@ -676,7 +824,9 @@ function parseQuestionInput(body) {
     });
   }
   if (options.length < 2) return { error: 'Kamida 2 ta variant kiriting.' };
-  return { text, videos, options };
+  const tl = Math.round(Number(body.time_limit) || 20);
+  const time_limit = Math.min(300, Math.max(5, tl));
+  return { text, videos, options, time_limit };
 }
 
 function saveOptions(questionId, list) {
@@ -701,12 +851,17 @@ function saveOptions(questionId, list) {
 }
 
 const saveQuestion = db.transaction((qid, data) => {
-  db.prepare('UPDATE questions SET text = ?, video_path = NULL, video_url = NULL WHERE id = ?').run(data.text, qid);
+  db.prepare('UPDATE questions SET text = ?, time_limit = ?, video_path = NULL, video_url = NULL WHERE id = ?').run(
+    data.text,
+    data.time_limit,
+    qid
+  );
   db.prepare('DELETE FROM question_videos WHERE question_id = ?').run(qid);
   const ins = db.prepare(
-    'INSERT INTO question_videos (question_id, video_path, video_url, video_name, position) VALUES (?, ?, ?, ?, ?)'
+    `INSERT INTO question_videos (question_id, video_path, video_url, video_name, kind, cover_path, position)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
   );
-  data.videos.forEach((v, i) => ins.run(qid, v.file, v.url, v.name, i));
+  data.videos.forEach((v, i) => ins.run(qid, v.file, v.url, v.name, v.kind, v.cover, i));
   saveOptions(qid, data.options);
 });
 
@@ -780,6 +935,7 @@ app.get('/api/admin/participants/:id', adminAuth, (req, res) => {
   const questions = loadQuestions(true);
   const answers = new Map(stmt.answersOf.all(p.id).map((a) => [a.question_id, a]));
   const cmap = correctMap();
+  const cpmD = catPointsMap();
   const detail = questions.map((q) => {
     const a = answers.get(q.id);
     const ids = a ? parseIds(a.option_ids) : [];
@@ -790,6 +946,8 @@ app.get('/api/admin/participants/:id', adminAuth, (req, res) => {
       answered: !!a,
       answered_at: a ? a.answered_at : null,
       correct: a ? isCorrect(ids, cmap.get(q.id)) : false,
+      detail: a ? answerDetail(a, cpmD) : null,
+      time_limit: q.time_limit,
       has_correct: q.options.some((o) => o.is_correct),
       options: q.options.map((o) => ({ ...o, chosen: ids.includes(o.id) })),
     };
@@ -823,14 +981,15 @@ function cleanCategory(body) {
   const name = String((body && body.name) || '').trim().slice(0, 80);
   const text = String((body && body.result_text) || '').trim().slice(0, 3000);
   const goal = String((body && body.goal_text) || '').trim().slice(0, 3000);
+  const points = Math.max(0, Math.min(100, Number(body && body.points) || 0));
   if (!name) return { error: 'Toifa nomini kiriting.' };
-  return { name, text, goal };
+  return { name, text, goal, points };
 }
 app.post('/api/admin/categories', adminAuth, (req, res) => {
   const c = cleanCategory(req.body);
   if (c.error) return res.status(400).json({ error: c.error });
   const pos = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM categories').get().p;
-  const id = db.prepare('INSERT INTO categories (name, result_text, goal_text, position) VALUES (?, ?, ?, ?)').run(c.name, c.text, c.goal, pos)
+  const id = db.prepare('INSERT INTO categories (name, result_text, goal_text, points, position) VALUES (?, ?, ?, ?, ?)').run(c.name, c.text, c.goal, c.points, pos)
     .lastInsertRowid;
   syncMainQuestion();
   notifyAdmins('questions');
@@ -840,8 +999,8 @@ app.put('/api/admin/categories/:id', adminAuth, (req, res) => {
   const c = cleanCategory(req.body);
   if (c.error) return res.status(400).json({ error: c.error });
   const r = db
-    .prepare('UPDATE categories SET name = ?, result_text = ?, goal_text = ? WHERE id = ?')
-    .run(c.name, c.text, c.goal, Number(req.params.id));
+    .prepare('UPDATE categories SET name = ?, result_text = ?, points = ? WHERE id = ?')
+    .run(c.name, c.text, c.points, Number(req.params.id));
   if (!r.changes) return res.status(404).json({ error: 'Toifa topilmadi.' });
   syncMainQuestion();
   notifyAdmins('questions');
@@ -866,20 +1025,24 @@ app.post('/api/admin/categories/reorder', adminAuth, (req, res) => {
 });
 
 // ---------- Admin: tablo (katta ekran) ----------
+const DISPLAY_MODES = ['overview', 'results', 'leaderboard', 'live', 'question', 'qr'];
 function getDisplay() {
   try {
     const row = db.prepare("SELECT value FROM settings WHERE key = 'display'").get();
     const d = row ? JSON.parse(row.value) : null;
-    if (d && ['overview', 'results', 'question', 'qr'].includes(d.mode)) return d;
+    if (d && DISPLAY_MODES.includes(d.mode)) return d;
   } catch { /* ignore */ }
   return { mode: 'overview', question_id: null };
 }
 app.get('/api/admin/display', adminAuth, (req, res) => {
-  res.json({ display: getDisplay(), stats: buildStats(), team: TEAM_NAME, url: publicUrl(req) });
+  const display = getDisplay();
+  const out = { display, stats: buildStats(), team: TEAM_NAME, url: publicUrl(req) };
+  if (display.mode === 'live' || req.query.matrix) out.matrix = buildMatrix();
+  res.json(out);
 });
 app.post('/api/admin/display', adminAuth, (req, res) => {
   const mode = String((req.body && req.body.mode) || '');
-  if (!['overview', 'results', 'question', 'qr'].includes(mode)) return res.status(400).json({ error: 'Noto\'g\'ri rejim.' });
+  if (!DISPLAY_MODES.includes(mode)) return res.status(400).json({ error: 'Noto\'g\'ri rejim.' });
   const qid = mode === 'question' ? Number(req.body.question_id) : null;
   if (mode === 'question' && !stmt.questions.all().some((x) => x.id === qid)) return res.status(400).json({ error: 'Savol topilmadi.' });
   const value = JSON.stringify({ mode, question_id: qid });
@@ -887,6 +1050,47 @@ app.post('/api/admin/display', adminAuth, (req, res) => {
   notifyAdmins('display');
   res.json({ ok: true, display: getDisplay() });
 });
+
+// ---------- Admin: javoblar jadvali ----------
+app.get('/api/admin/matrix', adminAuth, (req, res) => res.json(buildMatrix()));
+function buildMatrix() {
+  const questions = loadQuestions(true);
+  const ctx = resultContext();
+  ctx.cpm = catPointsMap();
+  const cmap = correctMap();
+  const catById = new Map(ctx.cats.map((c) => [c.id, c]));
+  const answersByP = answersGrouped();
+  const optInfo = new Map();
+  questions.forEach((q) =>
+    q.options.forEach((o, i) => optInfo.set(o.id, { letter: 'ABCDEFGHIJ'[i] || String(i + 1), text: o.text, cat: o.category_id }))
+  );
+  const rows = stmt.participants.all().map((p) => {
+    const sum = participantSummary(p, questions.length, answersByP, cmap, ctx);
+    const byQ = new Map((answersByP.get(p.id) || []).map((a) => [a.question_id, a]));
+    const cells = questions.map((q) => {
+      const a = byQ.get(q.id);
+      if (!a) return startStmt.get.get(p.id, q.id) ? { state: 'running' } : null;
+      const d = answerDetail(a, ctx.cpm);
+      const o = d.option_ids.length ? optInfo.get(d.option_ids[0]) : null;
+      const c = o && o.cat ? catById.get(o.cat) : null;
+      return {
+        state: d.timed_out ? 'timeout' : 'done',
+        letter: o ? o.letter : null,
+        text: o ? o.text : null,
+        category: c ? { name: c.name, color: c.color } : null,
+        points: d.points,
+        time_ms: d.time_ms,
+        at: a.answered_at,
+      };
+    });
+    return { ...sum, cells };
+  });
+  return {
+    questions: questions.map((q) => ({ id: q.id, number: q.number, text: q.text })),
+    categories: ctx.cats.map((c) => ({ id: c.id, name: c.name, color: c.color, points: c.points })),
+    rows,
+  };
+}
 
 // ---------- Admin: statistika ----------
 app.get('/api/admin/stats', adminAuth, (req, res) => res.json(buildStats()));

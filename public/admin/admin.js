@@ -130,6 +130,7 @@
     else if (current === 'questions' && !editorOpen && type === 'questions') loadQuestions();
     else if (current === 'categories' && type === 'questions' && !catDirty()) loadCategories();
     else if (current === 'tablo') loadTablo();
+    else if (current === 'matrix') loadMatrix();
   }
 
   // ---------- Tablar ----------
@@ -139,7 +140,7 @@
   });
 
   function switchTab(tab) {
-    if (!['stats', 'questions', 'categories', 'participants', 'draw', 'qr', 'tablo'].includes(tab)) tab = 'stats';
+    if (!['stats', 'questions', 'categories', 'participants', 'matrix', 'draw', 'qr', 'tablo'].includes(tab)) tab = 'stats';
     current = tab;
     try { localStorage.setItem('uyda_admin_tab', tab); } catch (e) { /* ignore */ }
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
@@ -151,6 +152,7 @@
     if (tab === 'qr') loadQr();
     if (tab === 'categories') loadCategories();
     if (tab === 'tablo') loadTablo();
+    if (tab === 'matrix') loadMatrix();
   }
 
   function fullscreen(el) {
@@ -185,6 +187,18 @@
     return c ? `<span class="cat-tag" style="--c:${esc(c.color)}">${esc(c.name)}</span>` : '';
   }
 
+  // Savol bo'yicha toifalar ulushi (bitta chiziq)
+  function catStack(list) {
+    const total = (list || []).reduce((n, c) => n + c.count, 0);
+    if (!total) return '';
+    return `<div class="cat-stack">${list
+      .filter((c) => c.count)
+      .map((c) => `<i style="--c:${esc(c.color)};flex:${c.count}" title="${esc(c.name)}: ${c.count}">${Math.round((c.count / total) * 100)}%</i>`)
+      .join('')}</div><div class="cat-stack-legend">${list
+      .map((c) => `${catTag(c)} <b>${c.count}</b>`)
+      .join(' &nbsp; ')}</div>`;
+  }
+
   function resultsHtml(results, completed, selfMatch) {
     const max = Math.max(1, completed);
     return `<div class="sq results-box"><div class="sq-head"><div class="sq-num">🏆</div><div>
@@ -203,6 +217,29 @@
         .join('')}</div>`;
   }
 
+  const fmtPts = (n) => (Math.round((Number(n) || 0) * 10) / 10).toString().replace('.', ',');
+  const fmtSec = (ms) => (ms == null ? '—' : (Math.round(ms / 100) / 10).toString().replace('.', ',') + ' s');
+  const medal = (i) => ['🥇', '🥈', '🥉'][i] || i + 1;
+
+  function leaderHtml(list) {
+    if (!list.length) return '';
+    return `<div class="sq leader"><div class="sq-head"><div class="sq-num">🏅</div><div>
+      <div class="sq-title">Reyting — eng ko'p ball to'plaganlar</div>
+      <div class="sq-meta">Ball = tezlik bali + tanlangan javob toifasining bali</div></div></div>
+      <ol class="lb-list">${list
+        .map(
+          (p, i) => `<li data-pid="${p.id}"><span class="lb-rank">${medal(i)}</span>
+            <span class="lb-name"><b>${esc(p.name)}</b>${p.result ? catTag(p.result) : ''}
+              <small class="muted">${p.answered}/${p.total} javob · o'rtacha ${fmtSec(p.avg_time_ms)}</small></span>
+            <span class="lb-pts">${fmtPts(p.points)}</span></li>`
+        )
+        .join('')}</ol></div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const li = e.target.closest('[data-pid]');
+    if (li) openParticipant(Number(li.dataset.pid));
+  });
+
   async function loadStats() {
     let s;
     try { s = await api('/api/admin/stats'); } catch (e) { return; }
@@ -211,8 +248,14 @@
       card('Ishtirokchilar', t.participants, true, 'all') +
       card('Yakunlaganlar', t.completed, false, 'done') +
       card('Yulduzchalilar ⭐', t.starred, false, 'starred') +
+      card('Jarayonda', t.in_progress, false, 'progress') +
+      card('O\'rtacha ball', fmtPts(t.avg_points), false) +
+      card('Eng yuqori ball', fmtPts(t.max_points), false) +
+      card('O\'rtacha javob vaqti', fmtSec(t.avg_time_ms), false) +
+      card('Vaqti tugaganlar ⏱', t.timeouts, false) +
       card('Savollar', t.questions, false, 'questions') +
-      card('Jami javoblar', t.answers, false, 'all');
+      (t.top_category ? card('Ko\'p chiqqan toifa', t.top_category.name + ' (' + t.top_category.count + ')', false, 'done') : '');
+    $('leaderboard').innerHTML = leaderHtml(s.leaderboard || []);
 
     if (!s.questions.length) {
       $('stat-questions').innerHTML = '<div class="sq"><p class="muted">Hali savollar qo\'shilmagan. "Savollar" bo\'limidan qo\'shing.</p></div>';
@@ -238,10 +281,10 @@
           return `<div class="sq">
             <div class="sq-head"><div class="sq-num">${q.number}</div><div>
               <div class="sq-title">${esc(q.text)}</div>
-              <div class="sq-meta">${q.kind === 'main' ? '<span class="tag-main">Asosiy savol</span> ' : ''}Javob berdi: ${q.answered}${
-                q.has_correct ? ` · To'g'ri: <b>${q.correct}</b> (${cp}%)` : ''
-              }${q.multiple ? ' · bir nechta javobli' : ''}</div>
-            </div></div>${rows}</div>`;
+              <div class="sq-meta">Javob berdi: <b>${q.answered}</b> · o'rtacha vaqt: <b>${fmtSec(q.avg_time_ms)}</b> / ${q.time_limit} s${
+                q.timeouts ? ` · ⏱ vaqti tugagan: <b>${q.timeouts}</b>` : ''
+              }</div>
+            </div></div>${catStack(q.cat_picks)}${rows}</div>`;
         })
         .join('');
       $('stat-questions').insertAdjacentHTML('afterbegin', resultsHtml(s.results, t.completed, s.self_match));
@@ -254,8 +297,8 @@
       ? s.recent
           .map(
             (r, i) => `<li class="${r.correct === null ? '' : r.correct ? 'ok' : 'bad'}${isNew && i === 0 ? ' new' : ''}">
-              <span class="who">${esc(r.name)}</span> — ${r.question}-savol: <b>${esc(r.answer)}</b> ${r.correct === null ? '' : r.correct ? '✅' : '❌'}
-              <div class="when">${esc(fmtTime(r.at))}</div></li>`
+              <span class="who">${esc(r.name)}</span> — ${r.question}-savol: <b>${esc(r.answer)}</b> ${r.category ? catTag(r.category) : ''}
+              <div class="when">${esc(fmtTime(r.at))} · <b>+${fmtPts(r.points)} ball</b>${r.time_ms != null ? ' · ' + fmtSec(r.time_ms) : ''}</div></li>`
           )
           .join('')
       : '<li class="muted">Hali javoblar yo\'q</li>';
@@ -391,15 +434,23 @@
         let body;
         if (v.uploading) {
           body = `<div class="ved-name">${esc(v.name)}</div><div class="upload-progress"><i style="width:${v.progress || 0}%"></i></div><small class="muted">Yuklanmoqda... ${v.progress || 0}%</small>`;
-        } else if (v.file) {
-          body = `<input class="ved-title" data-i="${i}" maxlength="200" placeholder="Video nomi (tepada ko'rinadi)" value="${esc(v.name || '')}" />
-            <video src="${esc(v.src)}" controls preload="metadata" playsinline></video>`;
+        } else if (v.file && v.kind === 'image') {
+          body = `<img class="ved-img" src="${esc(v.src)}" alt="" />`;
         } else {
-          body = `<input class="ved-title" data-i="${i}" maxlength="200" placeholder="Video nomi (tepada ko'rinadi)" value="${esc(v.name || '')}" />
-            <div class="ved-url">🔗 <a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.url)}</a></div>`;
+          const media = v.file
+            ? `<video src="${esc(v.src)}#t=1" controls preload="metadata" playsinline></video>`
+            : `<div class="ved-url">🔗 <a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.url)}</a></div>`;
+          const cover = v.coverUploading
+            ? '<span class="vchip">⏳ Muqova yuklanmoqda...</span>'
+            : v.cover
+              ? `<span class="cover-chip"><img src="${esc(v.cover)}" alt="" /> Muqova rasmi
+                   <button type="button" class="vchip-x" data-vact="uncover" title="Muqovani olib tashlash">✕</button></span>`
+              : `<span class="muted small">Muqova: videodan kadr avtomatik olinadi</span>`;
+          body = `${media}<div class="cover-line">${cover}
+            <button type="button" class="btn btn-ghost btn-sm" data-vact="cover">🖼 ${v.cover ? 'Muqovani almashtirish' : 'Muqova rasmi qo\'yish'}</button></div>`;
         }
         return `<div class="ved" data-i="${i}">
-          <span class="vnum">${i + 1}-video</span>
+          <span class="vnum">${i + 1}-${v.kind === 'image' ? 'rasm' : 'video'}</span>
           <div class="ved-body">${body}</div>
           <div class="ved-actions">
             <button type="button" class="icon-btn" data-vact="up" ${i === 0 ? 'disabled' : ''} title="Yuqoriga">↑</button>
@@ -431,6 +482,7 @@
           item.uploading = false;
           item.file = r.file;
           item.src = r.src;
+          item.kind = r.kind || 'video';
           item.name = (r.name || item.name || '').replace(/\.[a-z0-9]{2,4}$/i, '');
           renderEdVideos();
           document.querySelectorAll('#opt-rows .opt-row').forEach(paintOptionVideo);
@@ -495,7 +547,11 @@
     editorOpen = true;
     pendingUploads = 0;
     edVideos = q
-      ? q.videos.map((v) => (v.type === 'file' ? { file: v.file, src: v.src, name: v.name } : { url: v.src, name: v.name }))
+      ? q.videos.map((v) =>
+          v.type === 'file'
+            ? { file: v.file, src: v.src, name: v.name, kind: v.kind, cover: v.cover, cover_file: v.cover_file }
+            : { url: v.src, name: v.name, kind: 'video', cover: v.cover, cover_file: v.cover_file }
+        )
       : [];
     const isMain = !!(q && q.kind === 'main');
     const opts = q ? q.options : categories.length ? categories.map(() => null) : [null, null, null, null];
@@ -517,17 +573,19 @@
         <label class="field"><span>Savol matni</span>
           <textarea id="q-text" maxlength="1000" required placeholder="Savolni yozing...">${q ? esc(q.text) : ''}</textarea></label>
 
-        <div class="field"><span>Savol videolari (ketma-ketlikda ko'rsatiladi)</span></div>
+        <label class="field time-field"><span>Javob berish vaqti (soniya)</span>
+          <input type="number" id="q-time" min="5" max="300" step="1" value="${q && q.time_limit ? q.time_limit : 20}" /></label>
+        <div class="field"><span>Media — video yoki rasm (xodimga bitta ekranda galereya bo'lib ko'rinadi, bosganda kattalashadi)</span></div>
         <div id="ed-videos" class="ed-videos"></div>
         <div class="ed-video-actions">
-          <label class="btn btn-ghost btn-sm file-btn">+ Video yuklash<input type="file" id="ed-file" accept="video/*" multiple /></label>
+          <label class="btn btn-ghost btn-sm file-btn">+ Video / rasm yuklash<input type="file" id="ed-file" accept="video/*,image/*" multiple /></label>
           <button type="button" class="btn btn-ghost btn-sm" id="ed-add-url">+ YouTube / havola</button>
         </div>
         <div class="url-line" id="url-line" hidden>
           <input type="url" id="ed-url" placeholder="https://youtu.be/... yoki https://.../video.mp4" />
           <button type="button" class="btn btn-primary btn-sm" id="ed-url-ok">Qo'shish</button>
         </div>
-        <p class="muted small">Bir vaqtda bir nechta video tanlash mumkin (maks. ${maxVideoMb} MB har biri).</p>
+        <p class="muted small">Bir vaqtda bir nechta video yoki rasm tanlash mumkin (maks. ${maxVideoMb} MB har biri).</p>
 
         ${optionsBlock}
 
@@ -566,6 +624,37 @@
       if (!b) return;
       const i = Number(b.closest('.ved').dataset.i);
       const act = b.dataset.vact;
+      if (act === 'uncover') {
+        edVideos[i].cover = null;
+        edVideos[i].cover_file = null;
+        return renderEdVideos();
+      }
+      if (act === 'cover') {
+        const v = edVideos[i];
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.addEventListener('change', () => {
+          const file = input.files[0];
+          if (!file) return;
+          v.coverUploading = true;
+          renderEdVideos();
+          trackUpload(1);
+          uploadVideo(file)
+            .then((r) => {
+              if (r.kind !== 'image') throw new Error('Muqova uchun rasm tanlang');
+              v.cover = r.src;
+              v.cover_file = r.file;
+            })
+            .catch((err) => toast(err.message, true))
+            .finally(() => {
+              v.coverUploading = false;
+              trackUpload(-1);
+              renderEdVideos();
+            });
+        });
+        return input.click();
+      }
       if (act === 'del') {
         if (edVideos[i].uploading) return toast('Video yuklanib bo\'lishini kuting', true);
         edVideos.splice(i, 1);
@@ -674,7 +763,7 @@
       document.querySelectorAll('#opt-rows .vpicker').forEach((p) => p.remove());
     }
     function openPicker(row) {
-      const ready = edVideos.map((v, i) => ({ v, i })).filter((x) => x.v.file && !x.v.uploading);
+      const ready = edVideos.map((v, i) => ({ v, i })).filter((x) => x.v.file && !x.v.uploading && x.v.kind !== 'image');
       const items = ready.length
         ? ready
             .map(
@@ -748,14 +837,19 @@
     if (!text) return (err.textContent = 'Savol matnini kiriting.');
     const isMain = !!(q && q.kind === 'main');
     if (!isMain && options.length < 2) return (err.textContent = 'Kamida 2 ta variant kiriting.');
-    const videos = edVideos.map((v) => (v.file ? { file: v.file, name: v.name || null } : { url: v.url, name: v.name || null }));
+    const videos = edVideos.map((v) =>
+      v.file
+        ? { file: v.file, name: v.name || null, cover: v.cover_file || null }
+        : { url: v.url, name: v.name || null, cover: v.cover_file || null }
+    );
+    const time_limit = Number($('q-time').value) || 20;
 
     const save = $('q-save');
     save.disabled = true;
     try {
       await api(q ? '/api/admin/questions/' + q.id : '/api/admin/questions', {
         method: q ? 'PUT' : 'POST',
-        body: { text, videos, options },
+        body: { text, videos, options, time_limit },
       });
       closeModal();
       toast('Savol saqlandi ✓');
@@ -801,6 +895,7 @@
           <td>${p.id}</td>
           <td><b>${esc(p.full_name)}</b>${p.won_at ? '<span class="badge won">🎁 G\'olib</span>' : ''}${p.result ? catTag(p.result) : ''}</td>
           <td><div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span>${p.answered}/${p.total}</span></div></td>
+          <td class="c-pts"><b>${fmtPts(p.points)}</b></td>
           <td>${p.completed ? '<span class="badge done">Yakunladi</span>' : `<span class="badge prog">${p.answered} ta javob</span>`}</td>
           <td class="hide-sm muted">${esc(fmtTime(p.created_at))}</td>
         </tr>`;
@@ -858,16 +953,23 @@
             return `<div class="${c}">${LETTERS[i] || i + 1}. ${esc(o.text)}${catTag(cat)}${note ? `<small>${note}</small>` : ''}</div>`;
           })
           .join('');
+        const dt = q.detail;
+        const score = dt
+          ? dt.timed_out
+            ? `<div class="pd-score late">⏱ Vaqt tugadi · 0 ball</div>`
+            : `<div class="pd-score">⚡ ${fmtSec(dt.time_ms)} / ${q.time_limit} s · tezlik +${fmtPts(dt.time_points)} · javob +${fmtPts(dt.cat_points)} = <b>${fmtPts(dt.points)} ball</b></div>`
+          : '';
         return `<div class="pd-q ${cls}"><div class="qt">${q.number}. ${esc(q.text)} ${
           !q.answered ? '<span class="badge prog">Javob berilmagan</span>' : !q.has_correct ? '' : q.correct ? '✅' : '❌'
-        }</div><div class="pd-opts">${opts}</div></div>`;
+        }</div>${score}<div class="pd-opts">${opts}</div></div>`;
       })
       .join('');
     openModal(`
       <div class="pd-head">
         <div>
           <h3>${esc(p.full_name)} ${p.won_at ? '<span class="badge won">🎁 G\'olib</span>' : ''}</h3>
-          <div class="muted small">Javoblar: ${p.answered}/${p.total} · ${p.completed ? 'Yakunladi' : 'Jarayonda'}</div>
+          <div class="muted small">Javoblar: ${p.answered}/${p.total} · ${p.completed ? 'Yakunladi' : 'Jarayonda'} · o'rtacha vaqt: ${fmtSec(p.avg_time_ms)}</div>
+          <div class="pd-total">⭐ ${fmtPts(p.points)} ball</div>
         </div>
         <button class="btn ${p.starred ? 'btn-primary' : 'btn-ghost'} btn-sm" id="pd-star">${p.starred ? '⭐ Yulduzchali' : '☆ Yulduzcha qo\'yish'}</button>
       </div>
@@ -898,6 +1000,46 @@
       } catch (e) { toast(e.message, true); }
     });
   }
+
+  // ---------- Javoblar jadvali ----------
+  let matrix = null;
+  async function loadMatrix() {
+    try { matrix = await api('/api/admin/matrix'); } catch (e) { return; }
+    renderMatrix();
+  }
+  function renderMatrix() {
+    if (!matrix) return;
+    const q = $('m-search').value.trim().toLowerCase();
+    const sort = $('m-sort').value;
+    let rows = matrix.rows.filter((r) => !q || r.full_name.toLowerCase().includes(q));
+    if (sort === 'points') rows.sort((a, b) => b.points - a.points || b.answered - a.answered);
+    else if (sort === 'new') rows.sort((a, b) => b.id - a.id);
+    else rows.sort((a, b) => a.full_name.localeCompare(b.full_name));
+    $('m-legend').innerHTML = matrix.categories.map((c) => `${catTag(c)} <small class="muted">${fmtPts(c.points)} ball</small>`).join(' &nbsp; ') +
+      ' &nbsp; <span class="m-cell-demo timeout">⏱</span> <small class="muted">vaqt tugadi</small> &nbsp; <span class="m-cell-demo running">…</span> <small class="muted">javob bermoqda</small>';
+    $('m-empty').hidden = rows.length > 0;
+    const head = `<thead><tr><th class="m-name">Xodim</th>${matrix.questions
+      .map((x) => `<th title="${esc(x.text)}">${x.number}-savol</th>`)
+      .join('')}<th>Ball</th><th>Natija</th></tr></thead>`;
+    const body = rows
+      .map((r) => {
+        const cells = r.cells
+          .map((c) => {
+            if (!c) return '<td class="m-c none">—</td>';
+            if (c.state === 'running') return '<td class="m-c running" title="Hozir javob bermoqda">…</td>';
+            if (c.state === 'timeout') return '<td class="m-c timeout" title="Vaqt tugadi">⏱<small>0</small></td>';
+            return `<td class="m-c" style="--c:${c.category ? esc(c.category.color) : '#8a8a94'}" title="${esc(c.text || '')}${c.category ? ' — ' + esc(c.category.name) : ''}">
+              <b>${esc(c.letter || '?')}</b><small>+${fmtPts(c.points)} · ${fmtSec(c.time_ms)}</small></td>`;
+          })
+          .join('');
+        return `<tr data-pid="${r.id}"><td class="m-name"><b>${esc(r.full_name)}</b>${r.completed ? ' ✅' : ''}</td>${cells}
+          <td class="m-pts">${fmtPts(r.points)}</td><td>${r.result ? catTag(r.result) : '<span class="muted">—</span>'}</td></tr>`;
+      })
+      .join('');
+    $('m-table').innerHTML = head + '<tbody>' + body + '</tbody>';
+  }
+  $('m-search').addEventListener('input', renderMatrix);
+  $('m-sort').addEventListener('change', renderMatrix);
 
   // ---------- Generatsiya ----------
   let pool = [];
@@ -1124,6 +1266,8 @@
             <button class="icon-btn" data-cact="up" ${i === 0 ? 'disabled' : ''} title="Yuqoriga">↑</button>
             <button class="icon-btn" data-cact="down" ${i === categories.length - 1 ? 'disabled' : ''} title="Pastga">↓</button>
           </div>
+          <label class="field cat-points"><span>Ball — shu toifadagi javob uchun</span>
+            <input type="number" class="cat-pts" min="0" max="100" step="0.5" value="${c.points}" /></label>
           <label class="field"><span>Natija matni — shu toifaga chiqqan xodim ko'radi</span>
             <textarea class="cat-text" maxlength="3000" rows="4" placeholder="Masalan: Sizda yetakchilik qobiliyati bor...">${esc(c.result_text)}</textarea></label>
           <div class="cat-actions">
@@ -1153,6 +1297,7 @@
           body: {
             name: card.querySelector('.cat-name').value,
             result_text: card.querySelector('.cat-text').value,
+            points: Number(card.querySelector('.cat-pts').value) || 0,
           },
         });
         card.classList.remove('dirty');
@@ -1175,7 +1320,7 @@
 
   $('add-category').addEventListener('click', async () => {
     try {
-      await api('/api/admin/categories', { method: 'POST', body: { name: 'Yangi toifa', result_text: '' } });
+      await api('/api/admin/categories', { method: 'POST', body: { name: 'Yangi toifa', result_text: '', points: categories.length + 1 } });
       await loadCategories();
       const last = [...document.querySelectorAll('#cat-list .cat-name')].pop();
       if (last) { last.focus(); last.select(); }
@@ -1195,10 +1340,12 @@
     $('tablo-modes').innerHTML =
       btn('overview', null, '📊 Umumiy statistika', `Barcha savollar · ${st.totals.participants} ishtirokchi`) +
       btn('results', null, '🏆 Natijalar (toifalar)', `${st.totals.completed} kishi yakunlagan`) +
+      btn('leaderboard', null, '🏅 Reyting', 'Eng ko\'p ball to\'plagan xodimlar') +
+      btn('live', null, '👀 Jonli kuzatuv', 'Har bir xodim qaysi javobni belgilagani') +
       btn('qr', null, '📱 QR kod', 'Xodimlar skaner qilib kirishi uchun');
     $('tablo-questions').innerHTML = st.questions.length
       ? st.questions
-          .map((q) => btn('question', q.id, `${q.number}-savol${q.kind === 'main' ? ' ⭐' : ''}`, esc(q.text) + ` · ${q.answered} javob`))
+          .map((q) => btn('question', q.id, `${q.number}-savol`, esc(q.text) + ` · ${q.answered} javob`))
           .join('')
       : '<p class="muted">Savollar yo\'q</p>';
   }

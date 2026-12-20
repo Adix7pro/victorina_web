@@ -19,12 +19,20 @@ Jamoa uchun video-viktorina sayti.
 ## Viktorina qanday ishlaydi
 
 - **Toifalar** (Oddiy xodim, Lider, Rahbar) — nomi va natija matni admin paneldagi **🏷️ Toifalar** bo'limida tahrirlanadi.
-- **Savollar** — bir nechta video (karusel, tepada video nomi) va variantlar. Har bir variant toifaga biriktiriladi
-  ("🎬 Har bir videoga variant yaratish" tugmasi videolardan variantlarni avtomatik tuzadi).
-- **Natija** — to'g'ri/xato javob yo'q. Xodim qaysi toifaga mos javoblarni ko'proq belgilagani sanaladi va o'sha toifaning
-  natija matni ko'rsatiladi (teng bo'lsa — teng toifalarning matnlari birga).
+- **Savollar** — bir nechta video yoki rasm. Xodimga hammasi bitta ekranda galereya bo'lib ko'rinadi, bosganda
+  katta ochiladi. Har bir videoga ixtiyoriy **muqova rasmi** qo'yish mumkin (qo'yilmasa, videodan kadr olinadi).
+  Variantlar toifaga biriktiriladi, toifa nomi xodimga ko'rinmaydi.
+- **Javob berish (Kahoot uslubi)** — variantlar xiralashgan turadi, "▶ Javob berish" bosilganda ochiladi va taymer
+  boshlanadi (vaqt har bir savolda sozlanadi, standart 20 soniya). Javob bir marta beriladi.
+- **Ball** = tezlik bali (darhol javob — 3, vaqt oxirida — 1,5, vaqt tugasa — 0) + javob toifasining bali
+  (Oddiy xodim 1, Lider 2, Rahbar 3 — **🏷️ Toifalar** bo'limida o'zgartiriladi). Tezlik balining eng kattasini
+  `.env` dagi `TIME_POINTS_MAX` bilan o'zgartirish mumkin.
+- **Natija** — xodim qaysi toifaga mos javoblarni ko'proq belgilagani sanaladi va o'sha toifaning natija matni ko'rsatiladi.
+- **Admin panel** — 📊 Statistika (ko'rsatkichlar, reyting, savollar bo'yicha toifalar), 📋 Javoblar (kim qaysi savolda
+  qaysi javobni, qancha vaqtda belgilagani — real vaqtda), 👥 Ishtirokchilar (ball, batafsil).
 - **📺 Tablo** — katta ekranda `https://quiz.uydashop.uz/tablo` ni oching (admin login bilan). Admin paneldagi
-  **Tablo** bo'limida nimani ko'rsatishni tanlaysiz: umumiy statistika, natijalar, QR kod yoki istalgan savol.
+  **Tablo** bo'limida tanlanadi: umumiy dashboard, natijalar, reyting, jonli kuzatuv (har bir xodim nimani belgilagani),
+  QR kod yoki istalgan savol.
 
 ## 1. Kompyuterda (Windows) sinab ko'rish
 

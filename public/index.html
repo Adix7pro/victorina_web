@@ -80,34 +80,34 @@
       <div class="quiz-head">
         <img src="/img/logo.png" alt="Uyda" class="quiz-logo" />
         <div class="quiz-user" id="quiz-user"></div>
+        <div class="score-pill" id="score-pill" title="Jami ball">⭐ <b id="score">0</b></div>
       </div>
 
       <p class="q-counter" id="q-counter">Savol 1/1</p>
-
-      <!-- 1-bosqich: savolning videolari -->
-      <div class="video-stage" id="video-stage" hidden>
-        <p class="stage-title" id="stage-title"></p>
-        <div class="video-list" id="video-list"></div>
-        <button type="button" class="btn btn-primary btn-lg" id="to-question">Savolga o'tish →</button>
-      </div>
-
-      <!-- 2-bosqich: savol va variantlar -->
-      <div id="q-body">
-      <button type="button" class="replay-btn" id="replay-btn" hidden>🎬 Videolarni qayta ko'rish</button>
-      <div class="q-videos" id="q-videos" hidden></div>
-
       <h2 class="q-text" id="q-text"></h2>
-      <p class="q-hint" id="q-hint" hidden>Bir nechta to'g'ri javob bo'lishi mumkin — barchasini belgilang</p>
 
-      <div class="options" id="options" role="group"></div>
+      <!-- Media: hammasi bitta ekranda, bosganda kattalashadi -->
+      <div class="gallery" id="gallery"></div>
+
+      <!-- Javoblar: avval xiralashgan, "Javob berish" bosilgach taymer bilan ochiladi -->
+      <div class="answer-zone" id="answer-zone">
+        <div class="timer" id="timer" hidden>
+          <div class="timer-num" id="timer-num">20</div>
+          <div class="timer-bar"><i id="timer-bar"></i></div>
+        </div>
+        <div class="options" id="options" role="group"></div>
+        <div class="answer-lock" id="answer-lock">
+          <button type="button" class="btn btn-primary btn-lg answer-btn" id="answer-btn">▶ Javob berish</button>
+          <small id="answer-note"></small>
+        </div>
       </div>
 
+      <div class="feedback" id="feedback" hidden></div>
       <p class="form-error" id="quiz-error" role="alert"></p>
 
       <div class="quiz-nav">
-        <button class="btn btn-ghost" id="prev-btn" type="button">← Orqaga</button>
         <div class="dots" id="dots"></div>
-        <button class="btn btn-primary" id="next-btn" type="button">Keyingi →</button>
+        <button class="btn btn-primary" id="next-btn" type="button" hidden>Keyingi →</button>
       </div>
     </div>
   </section>
@@ -123,6 +123,7 @@
       <div class="result" id="done-result" hidden>
         <div class="res-label">Javoblaringiz bo'yicha natija</div>
         <div class="res-name" id="res-name"></div>
+        <div class="res-points" id="res-points"></div>
         <div class="res-self" id="res-self" hidden></div>
         <div class="res-bars" id="res-bars"></div>
         <p class="res-text" id="res-text"></p>
@@ -152,6 +153,11 @@
         <button type="button" class="vmodal-x" data-vclose aria-label="Yopish">✕</button>
       </div>
       <div id="vmodal-body"></div>
+      <div class="vmodal-nav" id="vmodal-nav">
+        <button type="button" class="car-nav" id="lb-prev" aria-label="Oldingi">‹</button>
+        <span id="lb-count"></span>
+        <button type="button" class="car-nav" id="lb-next" aria-label="Keyingi">›</button>
+      </div>
     </div>
   </div>
 

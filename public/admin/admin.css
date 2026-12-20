@@ -399,7 +399,7 @@ a.btn { text-decoration: none; }
   .tab-head h2 { font-size: 20px; }
   /* Ishtirokchilar jadvali: #, To'g'ri, Holat ustunlari yashiriladi */
   #p-table th:nth-child(2), #p-table td:nth-child(2),
-  #p-table th:nth-child(5), #p-table td:nth-child(5) { display: none; }
+  #p-table th:nth-child(6), #p-table td:nth-child(6) { display: none; }
   #p-table th, #p-table td { padding-left: 8px; padding-right: 8px; }
   #p-table .prog .bar { width: 46px; }
   .cat-list { grid-template-columns: 1fr; }
@@ -428,3 +428,62 @@ button.card { appearance: none; font: inherit; color: inherit; text-align: left;
 .card.on:not(.accent) { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
 .card.accent.on { box-shadow: 0 0 0 3px #ffd2bc; }
 @media (max-width: 520px) { .card-more { font-size: 11px; } }
+
+/* Media muharriri: rasm, muqova, vaqt */
+.ved-img { display: block; max-width: 100%; max-height: 220px; border-radius: 10px; }
+.ved video { width: 100%; max-height: 220px; border-radius: 10px; background: #000; }
+.cover-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.cover-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; background: var(--brand-soft); border-radius: 10px; padding: 4px 8px 4px 4px; }
+.cover-chip img { width: 56px; height: 34px; object-fit: cover; border-radius: 6px; }
+.time-field { max-width: 240px; }
+.cat-points input { max-width: 120px; font-weight: 800; }
+
+/* Reyting */
+.leader-box:empty { display: none; }
+.leader-box { margin-bottom: 18px; }
+.lb-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.lb-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: #faf7f5; cursor: pointer; }
+.lb-list li:hover { background: var(--brand-soft); }
+.lb-list li:nth-child(1) { background: linear-gradient(90deg, #fff4d6, #faf7f5); }
+.lb-rank { flex: none; width: 30px; text-align: center; font-size: 20px; font-weight: 800; }
+.lb-name { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.lb-name small { flex-basis: 100%; }
+.lb-pts { flex: none; font-weight: 900; font-size: 20px; color: var(--brand); }
+.c-pts { font-weight: 800; color: var(--brand); white-space: nowrap; }
+/* Toifa ulushi */
+.cat-stack { display: flex; height: 26px; border-radius: 9px; overflow: hidden; margin: 8px 0 6px; }
+.cat-stack i { background: var(--c); color: #fff; font-style: normal; font-size: 12px; font-weight: 800; display: grid; place-items: center; min-width: 30px; }
+.cat-stack-legend { font-size: 13px; margin-bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+/* Tafsilot */
+.pd-total { margin-top: 4px; font-weight: 900; font-size: 18px; color: var(--brand); }
+.pd-score { font-size: 13px; margin: 4px 0 6px; color: #166534; background: #ecfdf3; border-radius: 8px; padding: 5px 9px; display: inline-block; }
+.pd-score.late { color: #55555e; background: #f1f1f3; }
+/* Javoblar jadvali */
+.m-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; font-size: 13px; }
+.m-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.mtable { border-collapse: separate; border-spacing: 4px; width: 100%; font-size: 13px; }
+.mtable th { font-size: 12px; color: #55555e; font-weight: 700; padding: 6px 4px; white-space: nowrap; text-align: center; }
+.mtable .m-name { position: sticky; left: 0; z-index: 1; background: #fff; text-align: left; min-width: 130px; max-width: 200px; padding: 6px 8px; }
+.mtable tbody tr { cursor: pointer; }
+.mtable tbody tr:hover .m-name { background: var(--brand-soft); }
+.m-c { text-align: center; border-radius: 10px; padding: 6px 4px; min-width: 74px; background: color-mix(in srgb, var(--c) 14%, #fff); border: 2px solid var(--c); }
+.m-c b { display: block; font-size: 16px; color: var(--c); }
+.m-c small { display: block; font-size: 11px; color: #55555e; white-space: nowrap; }
+.m-c.none { --c: #e5e1de; color: #b5b0ac; }
+.m-c.timeout { --c: #8a8a94; }
+.m-c.running { --c: #f59e0b; animation: mPulse 1.2s ease-in-out infinite; font-weight: 900; color: #b45309; }
+@keyframes mPulse { 50% { opacity: .45; } }
+.m-cell-demo { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; border: 2px solid #8a8a94; font-size: 11px; }
+.m-cell-demo.running { border-color: #f59e0b; color: #b45309; font-weight: 900; }
+.m-pts { font-weight: 900; color: var(--brand); text-align: center; font-size: 15px; }
+@media (max-width: 520px) {
+  .mtable .m-name { min-width: 100px; max-width: 120px; font-size: 12px; }
+  .m-c { min-width: 62px; }
+  .lb-pts { font-size: 17px; }
+  .lb-list li { gap: 8px; padding: 8px 10px; }
+}
+.lb-list li { min-width: 0; }
+.lb-name .cat-tag, .mtable .cat-tag { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.leader-box .sq { min-width: 0; overflow: hidden; }
+.mtable td:last-child, .mtable th:last-child { min-width: 150px; text-align: left; }
+.mtable td:last-child .cat-tag { white-space: nowrap; }

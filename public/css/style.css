@@ -422,3 +422,127 @@ img { max-width: 100%; display: block; }
 .res-bar-line i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--c); transition: width .9s ease; }
 .result .res-text { text-align: left; }
 .done-home { margin-top: 18px; width: 100%; }
+
+/* ================= Kahoot uslubi ================= */
+.quiz-head { gap: 10px; }
+.score-pill {
+  margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 99px;
+  background: linear-gradient(135deg, #ff7a2f, #ff5000); color: #fff; font-weight: 800; font-size: 14px;
+  box-shadow: 0 6px 16px -8px rgba(255, 80, 0, .8);
+}
+.score-pill b { font-size: 16px; }
+.quiz-head .quiz-user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Galereya: hammasi bitta ekranda */
+.gallery { display: grid; gap: 10px; margin: 6px 0 16px; grid-template-columns: repeat(3, 1fr); }
+.gallery[data-count="1"] { grid-template-columns: 1fr; }
+.gallery[data-count="2"] { grid-template-columns: 1fr 1fr; }
+.gallery[data-count="4"] { grid-template-columns: 1fr 1fr; }
+.thumb {
+  position: relative; appearance: none; border: 0; padding: 0; cursor: pointer; border-radius: 14px; overflow: hidden;
+  aspect-ratio: 16 / 10; background: #241c17; box-shadow: 0 8px 20px -14px rgba(0, 0, 0, .6);
+  transition: transform .15s, box-shadow .15s; min-width: 0;
+}
+.thumb:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -14px rgba(255, 80, 0, .6); }
+.thumb:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.thumb-media, .thumb-media img, .thumb-media video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.thumb::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 50%, rgba(0, 0, 0, .65)); }
+.thumb-label {
+  position: absolute; left: 8px; bottom: 7px; z-index: 1; color: #fff; font-weight: 800; font-size: 13px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .6);
+}
+.thumb-play {
+  position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 42px; height: 42px;
+  border-radius: 50%; background: rgba(255, 80, 0, .92); color: #fff; display: grid; place-items: center; font-size: 15px;
+  padding-left: 3px; box-shadow: 0 0 0 6px rgba(255, 80, 0, .25);
+}
+.gallery[data-count="1"] .thumb-play { width: 60px; height: 60px; font-size: 22px; }
+
+/* Lightbox */
+.vmodal-box { max-width: 960px; }
+.q-media.is-image { background: #000; aspect-ratio: auto; max-height: 75vh; display: grid; place-items: center; }
+.q-media.is-image img { max-width: 100%; max-height: 75vh; display: block; object-fit: contain; }
+.vmodal .q-media { max-height: 75vh; }
+.vmodal-nav { display: flex; align-items: center; justify-content: center; gap: 16px; padding-top: 10px; font-weight: 800; color: #55555e; }
+.vmodal-nav[hidden] { display: none; }
+
+/* Javob zonasi: xira + "Javob berish" */
+.answer-zone { position: relative; margin: 4px 0; }
+.answer-zone .options {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: none; margin: 0;
+  filter: blur(7px); opacity: .55; pointer-events: none; user-select: none; transition: filter .35s, opacity .35s;
+}
+.answer-zone.open .options { filter: none; opacity: 1; pointer-events: auto; }
+.answer-lock {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  text-align: center; padding: 10px;
+}
+.answer-zone.open .answer-lock { display: none; }
+.answer-btn { font-size: 18px; padding: 16px 34px; box-shadow: 0 14px 30px -12px rgba(255, 80, 0, .8); animation: answerPulse 1.8s ease-in-out infinite; }
+@keyframes answerPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+.answer-lock small { color: #55555e; font-weight: 600; max-width: 340px; background: rgba(255, 255, 255, .85); border-radius: 10px; padding: 4px 10px; }
+
+/* Kahoot ranglaridagi variantlar */
+.answer-zone .option {
+  min-height: 76px; color: #fff; border: 0; font-weight: 700; font-size: 16px; text-align: left;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, .18);
+}
+.answer-zone .option .letter { background: rgba(255, 255, 255, .25); color: #fff; }
+.answer-zone .option.k0 { background: #ff5000; }
+.answer-zone .option.k1 { background: #2563eb; }
+.answer-zone .option.k2 { background: #16a34a; }
+.answer-zone .option.k3 { background: #9333ea; }
+.answer-zone .option:hover { filter: brightness(1.06); transform: translateY(-1px); border-color: transparent; }
+.answer-zone .option:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, .18); }
+.answer-zone .option.selected { outline: 4px solid #1b1b1f; outline-offset: 2px; }
+.answer-zone .option.selected .letter { background: #fff; color: #1b1b1f; }
+.answer-zone .option.dim { opacity: .35; }
+.answer-zone .option:disabled { cursor: default; transform: none; }
+
+/* Taymer */
+.timer { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.timer-num {
+  flex: none; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; font-weight: 900;
+  background: #1b1b1f; color: #fff;
+}
+.timer-bar { flex: 1; height: 12px; border-radius: 99px; background: #f1ebe7; overflow: hidden; }
+.timer-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #16a34a, #84cc16); border-radius: 99px; transition: width .1s linear; }
+.timer.warn .timer-num { background: #d92d20; animation: answerPulse .6s ease-in-out infinite; }
+.timer.warn .timer-bar i { background: linear-gradient(90deg, #d92d20, #ff5000); }
+
+/* Ball natijasi */
+.feedback {
+  margin: 14px 0 4px; padding: 14px 16px; border-radius: 16px; text-align: center; color: #fff;
+  background: linear-gradient(135deg, #16a34a, #22c55e); box-shadow: 0 12px 26px -16px rgba(22, 163, 74, .9);
+}
+.feedback.late { background: linear-gradient(135deg, #55555e, #8a8a94); box-shadow: none; }
+.feedback.pop { animation: fbPop .45s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes fbPop { from { transform: scale(.8); opacity: 0; } to { transform: none; opacity: 1; } }
+.fb-big { font-size: 26px; font-weight: 900; }
+.fb-sub { font-size: 13px; font-weight: 700; opacity: .92; margin-top: 2px; }
+.res-points { font-weight: 900; font-size: 18px; color: #1b1b1f; margin: -2px 0 10px; }
+.quiz-nav { justify-content: space-between; }
+
+@media (max-width: 520px) {
+  .gallery { gap: 6px; }
+  .thumb { border-radius: 10px; aspect-ratio: 4 / 5; }
+  .gallery[data-count="1"] .thumb { aspect-ratio: 16 / 10; }
+  .thumb-play { width: 32px; height: 32px; font-size: 12px; box-shadow: 0 0 0 4px rgba(255, 80, 0, .25); }
+  .thumb-label { font-size: 11px; left: 6px; bottom: 5px; }
+  .answer-zone .options { grid-template-columns: 1fr; gap: 8px; }
+  .answer-zone .option { min-height: 58px; font-size: 15px; }
+  .answer-btn { font-size: 16px; padding: 14px 26px; }
+  .timer-num { width: 46px; height: 46px; font-size: 19px; }
+  .fb-big { font-size: 22px; }
+  .vmodal { padding: 8px; }
+  .vmodal-box { padding: 8px; border-radius: 14px; }
+  .score-pill { padding: 5px 10px; font-size: 13px; }
+}
+/* Yotiq telefon: past ekran */
+@media (max-height: 500px) and (orientation: landscape) {
+  .gallery { max-width: 520px; margin-left: auto; margin-right: auto; }
+  .thumb { aspect-ratio: 16 / 9; }
+  .answer-zone .options { grid-template-columns: 1fr 1fr; }
+  .answer-zone .option { min-height: 50px; }
+  .vmodal .q-media, .q-media.is-image img { max-height: 70vh; }
+}

@@ -102,30 +102,58 @@ db.transaction(() => {
   if (legacy.length) db.prepare('UPDATE questions SET video_path = NULL, video_url = NULL').run();
 })();
 
+// --- Kahoot uslubi: media turi va muqova, vaqt chegarasi, ball ---
+const addCol = (table, col, def) => {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+};
+addCol('question_videos', 'kind', "TEXT NOT NULL DEFAULT 'video'"); // video | image
+addCol('question_videos', 'cover_path', 'TEXT'); // video uchun muqova rasmi (ixtiyoriy)
+addCol('questions', 'time_limit', 'INTEGER NOT NULL DEFAULT 20'); // soniya
+addCol('answers', 'time_ms', 'INTEGER'); // javob berishga ketgan vaqt
+addCol('answers', 'time_points', 'REAL NOT NULL DEFAULT 0'); // tezlik uchun ball
+addCol('answers', 'timed_out', 'INTEGER NOT NULL DEFAULT 0');
+db.exec(`
+CREATE TABLE IF NOT EXISTS question_starts (
+  participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+  question_id    INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+  started_ms     INTEGER NOT NULL,
+  PRIMARY KEY (participant_id, question_id)
+);`);
+
 // To'g'ri/xato javob tushunchasi yo'q — barcha variantlar teng
 db.exec('UPDATE options SET is_correct = 0 WHERE is_correct <> 0');
 const catCols = db.prepare('PRAGMA table_info(categories)').all().map((c) => c.name);
 if (!catCols.includes('goal_text')) db.exec("ALTER TABLE categories ADD COLUMN goal_text TEXT NOT NULL DEFAULT ''");
+if (!catCols.includes('points')) {
+  db.exec('ALTER TABLE categories ADD COLUMN points REAL NOT NULL DEFAULT 1');
+  // Oddiy xodim — 1, Lider — 2, Rahbar — 3 (tartib bo'yicha)
+  db.prepare('SELECT id FROM categories ORDER BY position, id').all()
+    .forEach((c, i) => db.prepare('UPDATE categories SET points = ? WHERE id = ?').run(i + 1, c.id));
+}
 
 // --- Boshlang'ich toifalar va asosiy savol (faqat bir marta) ---
 db.transaction(() => {
   const seeded = db.prepare("SELECT value FROM settings WHERE key = 'seeded_categories'").get();
   if (!seeded) {
     if (db.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
-      const ins = db.prepare('INSERT INTO categories (name, result_text, position) VALUES (?, ?, ?)');
+      const ins = db.prepare('INSERT INTO categories (name, result_text, position, points) VALUES (?, ?, ?, ?)');
       ins.run(
         'Oddiy xodim',
         "Siz ishonchli va mas'uliyatli xodimsiz. Topshiriqlarni sifatli bajarasiz va jamoaning mustahkam tayanchisiz. Kelajakda yangi tajribalar sizni yanada yuqoriga olib chiqadi!",
+        1,
         1
       );
       ins.run(
         'Lider',
         "Sizda yetakchilik qobiliyati bor! Atrofingizdagilarni ilhomlantirasiz va jamoani bir maqsad sari birlashtira olasiz. Bu fazilatingizni rivojlantirishda davom eting!",
+        2,
         2
       );
       ins.run(
         'Rahbar',
         "Siz rahbar sifatida fikrlaysiz: mas'uliyatni o'z zimmangizga olasiz, qaror qabul qilasiz va natija uchun javob berasiz. Katta maqsadlar sizni kutmoqda!",
+        3,
         3
       );
     }
