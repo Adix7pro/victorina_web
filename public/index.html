@@ -23,7 +23,7 @@
         <p class="reg-hello">Assalomu alaykum</p>
         <h1 class="reg-title">
           <span class="arrow" aria-hidden="true">↘</span>
-          <span class="team-name">Uyda</span> <span class="accent">jamoasi</span> <span class="small">viktorinasi</span>
+          <span class="team-name">Uyda</span> <span class="accent">jamoasi</span>
           <span class="star" aria-hidden="true">⭐</span>
         </h1>
         <p class="reg-lead">
@@ -84,7 +84,7 @@
 
       <p class="q-counter" id="q-counter">Savol 1/1</p>
 
-      <div class="q-media" id="q-media"></div>
+      <div class="q-videos" id="q-videos"></div>
 
       <h2 class="q-text" id="q-text"></h2>
       <p class="q-hint" id="q-hint" hidden>Bir nechta to'g'ri javob bo'lishi mumkin — barchasini belgilang</p>
@@ -123,6 +123,18 @@
       <button class="btn btn-primary" onclick="location.reload()">Yangilash</button>
     </div>
   </section>
+
+  <!-- Variant videosi oynasi -->
+  <div class="vmodal" id="vmodal" hidden>
+    <div class="vmodal-bg" data-vclose></div>
+    <div class="vmodal-box" role="dialog" aria-modal="true" aria-labelledby="vmodal-title">
+      <div class="vmodal-head">
+        <b id="vmodal-title"></b>
+        <button type="button" class="vmodal-x" data-vclose aria-label="Yopish">✕</button>
+      </div>
+      <div id="vmodal-body"></div>
+    </div>
+  </div>
 
   <div class="loader" id="loader"><div class="spinner"></div></div>
 

@@ -38,6 +38,7 @@
         <button data-tab="questions">❓ <span>Savollar</span></button>
         <button data-tab="participants">👥 <span>Ishtirokchilar</span></button>
         <button data-tab="draw">🎁 <span>Generatsiya</span></button>
+        <button data-tab="qr">📱 <span>QR kod</span></button>
       </nav>
       <div class="top-actions">
         <span class="live" id="live" title="Real vaqt ulanishi"><i></i><b>Jonli</b></span>
@@ -125,6 +126,38 @@
           </div>
           <ol id="winners" class="winner-list"></ol>
           <p class="muted small">G'olib bo'lgan xodim keyingi generatsiyalarda ishtirok etmaydi. "Qaytarish" tugmasi uni yana ro'yxatga qo'shadi.</p>
+        </div>
+      </section>
+      <!-- QR kod -->
+      <section id="tab-qr" class="tab" hidden>
+        <div class="tab-head">
+          <h2>QR kod</h2>
+        </div>
+
+        <div class="qr-main">
+          <div class="qr-main-img"><img id="qr-main-img" alt="Viktorina sayti QR kodi" /></div>
+          <div class="qr-main-info">
+            <span class="qr-badge">♾ Doimiy QR kod</span>
+            <h3>Viktorina sayti</h3>
+            <p class="qr-url" id="qr-main-url"></p>
+            <p class="muted">Bu QR kod to'g'ridan-to'g'ri sayt havolasiga olib boradi. Unda muddat yo'q — havola o'zgarmaguncha
+              doim ishlaydi. Chop etib devorga iling: xodimlar telefon kamerasi bilan skaner qilib saytga kiradi.</p>
+            <div class="qr-actions">
+              <button class="btn btn-primary" id="qr-main-print">🖨 Plakat chop etish</button>
+              <a class="btn btn-ghost" id="qr-main-png">⬇ PNG yuklab olish</a>
+              <a class="btn btn-ghost" id="qr-main-svg">⬇ SVG</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="qr-extra">
+          <h3>Qo'shimcha QR kodlar</h3>
+          <form id="qr-form" class="qr-form">
+            <input id="qr-title" maxlength="120" placeholder="Nomi (masalan: Telegram kanal)" />
+            <input id="qr-url" maxlength="1500" placeholder="Havola yoki matn (https://...)" required />
+            <button class="btn btn-primary" type="submit">+ QR yaratish</button>
+          </form>
+          <div class="qr-grid" id="qr-grid"></div>
         </div>
       </section>
     </main>

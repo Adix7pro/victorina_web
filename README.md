@@ -5,7 +5,8 @@ Jamoa uchun video-viktorina sayti.
 - **Ishtirokchi:** ism-familiyasini kiritib ro'yxatdan o'tadi → har bir savolning videosini ko'rib, javobni belgilaydi → yakunda *"Tabriklaymiz! Siz sovg'ali o'yinda ishtirokchiga aylandingiz!"* xabarini ko'radi.
 - **Admin panel** (`/admin`):
   - 📊 **Statistika** — real vaqtda (sahifani yangilamasdan) kim qaysi savolga nima javob berganini, har bir variant bo'yicha foizlarni va so'nggi javoblar lentasini ko'rsatadi. "To'liq ekran" tugmasi bilan katta ekranga chiqariladi.
-  - ❓ **Savollar** — savol qo'shish / tahrirlash / o'chirish, video yuklash (yoki YouTube havola), variantlarni qo'shish-ayirish, to'g'ri javob(lar)ni belgilash, savollar tartibini o'zgartirish.
+  - ❓ **Savollar** — savol qo'shish / tahrirlash / o'chirish, har bir savolga **bir nechta video** (1-video, 2-video, ... yoki YouTube havola), har bir **variantga alohida video** (🎬 tugmasi), variantlarni qo'shish-ayirish, to'g'ri javob(lar)ni belgilash, savollar tartibini o'zgartirish.
+  - 📱 **QR kod** — sayt uchun doimiy QR kod (PNG/SVG yuklab olish, A4 plakat chop etish) va istalgan havola uchun qo'shimcha QR kodlar. Asosiy havola `.env` dagi `PUBLIC_URL` dan olinadi.
   - 👥 **Ishtirokchilar** — soni, qidiruv, filtr, har birining nechta savolga javob bergani. Ismni bossangiz — qaysi savolga nima javob bergani va to'g'ri javoblar ko'rinadi. ⭐ yulduzchani shu yerdan yoqish/o'chirish mumkin.
   - 🎁 **Generatsiya** — yulduzchali ishtirokchilardan tasodifiy bittasini tanlaydi. G'olib keyingi generatsiyalarda qatnashmaydi ("Qaytarish" bilan qayta qo'shish mumkin).
 - Barcha savollarga javob bergan ishtirokchiga ⭐ avtomatik qo'yiladi. Chala qolganlarda nechta javob bergani ko'rinib turadi.

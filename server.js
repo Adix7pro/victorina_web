@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const express = require('express');
 const multer = require('multer');
 const { Server } = require('socket.io');
+const QRCode = require('qrcode');
 const db = require('./db');
 
 // ---------- Sozlamalar ----------
@@ -85,6 +86,7 @@ const stmt = {
   questions: db.prepare('SELECT * FROM questions ORDER BY position, id'),
   question: db.prepare('SELECT * FROM questions WHERE id = ?'),
   options: db.prepare('SELECT * FROM options ORDER BY question_id, position, id'),
+  videosAll: db.prepare('SELECT * FROM question_videos ORDER BY question_id, position, id'),
   optionsOf: db.prepare('SELECT * FROM options WHERE question_id = ? ORDER BY position, id'),
   participants: db.prepare('SELECT * FROM participants ORDER BY id DESC'),
   participant: db.prepare('SELECT * FROM participants WHERE id = ?'),
@@ -97,27 +99,30 @@ const stmt = {
 
 function loadQuestions(withCorrect) {
   const qs = stmt.questions.all();
-  const opts = stmt.options.all();
-  const byQ = new Map(qs.map((q) => [q.id, []]));
-  for (const o of opts) {
-    const list = byQ.get(o.question_id);
-    if (!list) continue;
-    const item = { id: o.id, text: o.text };
-    if (withCorrect) item.is_correct = !!o.is_correct;
-    list.push(item);
+  const byQ = new Map(qs.map((q) => [q.id, { options: [], videos: [], correct: 0 }]));
+  for (const o of stmt.options.all()) {
+    const b = byQ.get(o.question_id);
+    if (!b) continue;
+    const item = { id: o.id, text: o.text, video: o.video_path ? '/uploads/' + o.video_path : null };
+    if (withCorrect) {
+      item.is_correct = !!o.is_correct;
+      item.video_file = o.video_path || null;
+    }
+    if (o.is_correct) b.correct++;
+    b.options.push(item);
+  }
+  for (const v of stmt.videosAll.all()) {
+    const b = byQ.get(v.question_id);
+    if (!b) continue;
+    b.videos.push(
+      v.video_path
+        ? { id: v.id, type: 'file', src: '/uploads/' + v.video_path, file: v.video_path }
+        : { id: v.id, type: 'url', src: v.video_url }
+    );
   }
   return qs.map((q, i) => {
-    const options = byQ.get(q.id) || [];
-    const correctCount = opts.filter((o) => o.question_id === q.id && o.is_correct).length;
-    return {
-      id: q.id,
-      number: i + 1,
-      text: q.text,
-      video: q.video_path ? '/uploads/' + q.video_path : null,
-      video_url: q.video_url || null,
-      multiple: correctCount > 1,
-      options,
-    };
+    const b = byQ.get(q.id);
+    return { id: q.id, number: i + 1, text: q.text, videos: b.videos, multiple: b.correct > 1, options: b.options };
   });
 }
 
@@ -400,105 +405,142 @@ app.get('/api/admin/questions', adminAuth, (req, res) => {
   res.json({ questions: loadQuestions(true), max_video_mb: MAX_VIDEO_MB });
 });
 
-function parseOptionsInput(raw) {
-  let list;
-  try {
-    list = typeof raw === 'string' ? JSON.parse(raw) : raw;
-  } catch {
-    return { error: 'Variantlar noto\'g\'ri formatda.' };
-  }
-  if (!Array.isArray(list)) return { error: 'Variantlar ro\'yxati kerak.' };
-  list = list
-    .map((o) => ({ id: o.id ? Number(o.id) : null, text: String(o.text || '').trim().slice(0, 500), is_correct: !!o.is_correct }))
-    .filter((o) => o.text);
-  if (list.length < 2) return { error: 'Kamida 2 ta variant kiriting.' };
-  if (!list.some((o) => o.is_correct)) return { error: 'Kamida bitta to\'g\'ri javobni belgilang.' };
-  return { list };
+// --- Video fayllar ---
+function validFile(name) {
+  const f = path.basename(String(name || ''));
+  return /^[\w.-]+$/.test(f) && fs.existsSync(path.join(UPLOAD_DIR, f)) ? f : null;
 }
 
-function handleUpload(req, res, next) {
+const refStmt = db.prepare(
+  'SELECT 1 FROM question_videos WHERE video_path = ? UNION ALL SELECT 1 FROM options WHERE video_path = ? LIMIT 1'
+);
+function filesOfQuestion(qid) {
+  return db
+    .prepare(
+      `SELECT video_path AS f FROM question_videos WHERE question_id = ? AND video_path IS NOT NULL
+       UNION SELECT video_path FROM options WHERE question_id = ? AND video_path IS NOT NULL`
+    )
+    .all(qid, qid)
+    .map((r) => r.f);
+}
+function removeUnreferenced(files) {
+  for (const f of files) if (f && !refStmt.get(f, f)) removeUpload(f);
+}
+
+// Hech qayerga biriktirilmagan, 24 soatdan eski fayllarni tozalash
+function sweepUploads() {
+  try {
+    const ref = new Set(
+      db
+        .prepare(
+          `SELECT video_path AS f FROM question_videos WHERE video_path IS NOT NULL
+           UNION SELECT video_path FROM options WHERE video_path IS NOT NULL`
+        )
+        .all()
+        .map((r) => r.f)
+    );
+    for (const f of fs.readdirSync(UPLOAD_DIR)) {
+      if (f.startsWith('.') || ref.has(f)) continue;
+      const st = fs.statSync(path.join(UPLOAD_DIR, f));
+      if (Date.now() - st.mtimeMs > 24 * 3600 * 1000) removeUpload(f);
+    }
+  } catch (e) {
+    console.error('Uploads tozalashda xato:', e.message);
+  }
+}
+sweepUploads();
+setInterval(sweepUploads, 6 * 3600 * 1000).unref();
+
+app.post('/api/admin/upload', adminAuth, (req, res) => {
   upload.single('video')(req, res, (err) => {
     if (err) {
       const msg = err.code === 'LIMIT_FILE_SIZE' ? `Video hajmi ${MAX_VIDEO_MB} MB dan oshmasligi kerak.` : err.message;
       return res.status(400).json({ error: msg });
     }
-    next();
+    if (!req.file) return res.status(400).json({ error: 'Video tanlanmagan.' });
+    res.json({ file: req.file.filename, src: '/uploads/' + req.file.filename });
   });
+});
+
+// --- Savolni tekshirish va saqlash ---
+function parseQuestionInput(body) {
+  const text = String(body.text || '').trim().slice(0, 1000);
+  if (!text) return { error: 'Savol matnini kiriting.' };
+
+  const videos = [];
+  for (const v of Array.isArray(body.videos) ? body.videos : []) {
+    if (v && v.file) {
+      const f = validFile(v.file);
+      if (!f) return { error: 'Video fayl topilmadi. Uni qayta yuklang.' };
+      videos.push({ file: f, url: null });
+    } else if (v && v.url) {
+      const u = String(v.url).trim().slice(0, 1000);
+      if (!/^https?:\/\//i.test(u)) return { error: 'Video havolasi http:// yoki https:// bilan boshlanishi kerak.' };
+      videos.push({ file: null, url: u });
+    }
+  }
+  if (videos.length > 20) return { error: 'Bitta savolga ko\'pi bilan 20 ta video qo\'shish mumkin.' };
+
+  const options = [];
+  for (const o of Array.isArray(body.options) ? body.options : []) {
+    const t = String((o && o.text) || '').trim().slice(0, 500);
+    if (!t) continue;
+    let video = null;
+    if (o.video) {
+      video = validFile(o.video);
+      if (!video) return { error: 'Variant videosi topilmadi. Uni qayta yuklang.' };
+    }
+    options.push({ id: o.id ? Number(o.id) : null, text: t, is_correct: !!o.is_correct, video });
+  }
+  if (options.length < 2) return { error: 'Kamida 2 ta variant kiriting.' };
+  if (!options.some((o) => o.is_correct)) return { error: 'Kamida bitta to\'g\'ri javobni belgilang.' };
+  return { text, videos, options };
 }
 
-const saveOptions = db.transaction((questionId, list) => {
+function saveOptions(questionId, list) {
   const existing = new Map(stmt.optionsOf.all(questionId).map((o) => [o.id, o]));
   const keep = new Set();
+  const upd = db.prepare('UPDATE options SET text = ?, is_correct = ?, position = ?, video_path = ? WHERE id = ?');
+  const ins = db.prepare(
+    'INSERT INTO options (question_id, text, is_correct, position, video_path) VALUES (?, ?, ?, ?, ?)'
+  );
   list.forEach((o, i) => {
     if (o.id && existing.has(o.id)) {
-      db.prepare('UPDATE options SET text = ?, is_correct = ?, position = ? WHERE id = ?').run(
-        o.text,
-        o.is_correct ? 1 : 0,
-        i,
-        o.id
-      );
+      upd.run(o.text, o.is_correct ? 1 : 0, i, o.video, o.id);
       keep.add(o.id);
     } else {
-      db.prepare('INSERT INTO options (question_id, text, is_correct, position) VALUES (?, ?, ?, ?)').run(
-        questionId,
-        o.text,
-        o.is_correct ? 1 : 0,
-        i
-      );
+      ins.run(questionId, o.text, o.is_correct ? 1 : 0, i, o.video);
     }
   });
   for (const id of existing.keys()) if (!keep.has(id)) db.prepare('DELETE FROM options WHERE id = ?').run(id);
+}
+
+const saveQuestion = db.transaction((qid, data) => {
+  db.prepare('UPDATE questions SET text = ?, video_path = NULL, video_url = NULL WHERE id = ?').run(data.text, qid);
+  db.prepare('DELETE FROM question_videos WHERE question_id = ?').run(qid);
+  const ins = db.prepare('INSERT INTO question_videos (question_id, video_path, video_url, position) VALUES (?, ?, ?, ?)');
+  data.videos.forEach((v, i) => ins.run(qid, v.file, v.url, i));
+  saveOptions(qid, data.options);
 });
 
-app.post('/api/admin/questions', adminAuth, handleUpload, (req, res) => {
-  const text = String(req.body.text || '').trim();
-  const videoUrl = String(req.body.video_url || '').trim() || null;
-  const parsed = parseOptionsInput(req.body.options);
-  if (!text || parsed.error) {
-    if (req.file) removeUpload(req.file.filename);
-    return res.status(400).json({ error: !text ? 'Savol matnini kiriting.' : parsed.error });
-  }
+app.post('/api/admin/questions', adminAuth, (req, res) => {
+  const data = parseQuestionInput(req.body || {});
+  if (data.error) return res.status(400).json({ error: data.error });
   const pos = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM questions').get().p;
-  const info = db
-    .prepare('INSERT INTO questions (text, video_path, video_url, position) VALUES (?, ?, ?, ?)')
-    .run(text, req.file ? req.file.filename : null, req.file ? null : videoUrl, pos);
-  saveOptions(info.lastInsertRowid, parsed.list.map((o) => ({ ...o, id: null })));
+  const id = db.prepare('INSERT INTO questions (text, position) VALUES (?, ?)').run(data.text, pos).lastInsertRowid;
+  saveQuestion(id, data);
   notifyAdmins('questions');
-  res.json({ ok: true, id: info.lastInsertRowid });
+  res.json({ ok: true, id });
 });
 
-app.put('/api/admin/questions/:id', adminAuth, handleUpload, (req, res) => {
+app.put('/api/admin/questions/:id', adminAuth, (req, res) => {
   const q = stmt.question.get(Number(req.params.id));
-  if (!q) {
-    if (req.file) removeUpload(req.file.filename);
-    return res.status(404).json({ error: 'Savol topilmadi.' });
-  }
-  const text = String(req.body.text || '').trim();
-  const parsed = parseOptionsInput(req.body.options);
-  if (!text || parsed.error) {
-    if (req.file) removeUpload(req.file.filename);
-    return res.status(400).json({ error: !text ? 'Savol matnini kiriting.' : parsed.error });
-  }
-  let videoPath = q.video_path;
-  let videoUrl = String(req.body.video_url || '').trim() || null;
-  if (req.file) {
-    removeUpload(q.video_path);
-    videoPath = req.file.filename;
-    videoUrl = null;
-  } else if (req.body.remove_video === '1') {
-    removeUpload(q.video_path);
-    videoPath = null;
-  } else if (videoUrl && videoPath) {
-    removeUpload(videoPath);
-    videoPath = null;
-  }
-  db.prepare('UPDATE questions SET text = ?, video_path = ?, video_url = ? WHERE id = ?').run(
-    text,
-    videoPath,
-    videoPath ? null : videoUrl,
-    q.id
-  );
-  saveOptions(q.id, parsed.list);
+  if (!q) return res.status(404).json({ error: 'Savol topilmadi.' });
+  const data = parseQuestionInput(req.body || {});
+  if (data.error) return res.status(400).json({ error: data.error });
+  const before = filesOfQuestion(q.id);
+  saveQuestion(q.id, data);
+  removeUnreferenced(before);
   notifyAdmins('questions');
   res.json({ ok: true });
 });
@@ -506,8 +548,9 @@ app.put('/api/admin/questions/:id', adminAuth, handleUpload, (req, res) => {
 app.delete('/api/admin/questions/:id', adminAuth, (req, res) => {
   const q = stmt.question.get(Number(req.params.id));
   if (!q) return res.status(404).json({ error: 'Savol topilmadi.' });
+  const before = filesOfQuestion(q.id);
   db.prepare('DELETE FROM questions WHERE id = ?').run(q.id);
-  removeUpload(q.video_path);
+  removeUnreferenced(before);
   notifyAdmins('questions');
   res.json({ ok: true });
 });
@@ -594,10 +637,61 @@ app.post('/api/admin/draw/reset', adminAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Admin: QR kodlar ----------
+function publicUrl(req) {
+  const env = String(process.env.PUBLIC_URL || '').trim();
+  if (env) return env.endsWith('/') ? env : env + '/';
+  return `${req.protocol}://${req.get('host')}/`;
+}
+
+app.get('/api/admin/qr-codes', adminAuth, (req, res) => {
+  res.json({
+    main: { title: 'Viktorina sayti', url: publicUrl(req) },
+    extra: db.prepare('SELECT * FROM qr_codes ORDER BY id DESC').all(),
+  });
+});
+
+app.post('/api/admin/qr-codes', adminAuth, (req, res) => {
+  const title = String((req.body && req.body.title) || '').trim().slice(0, 120);
+  const url = String((req.body && req.body.url) || '').trim().slice(0, 1500);
+  if (!url) return res.status(400).json({ error: 'Havola yoki matnni kiriting.' });
+  const id = db.prepare('INSERT INTO qr_codes (title, url) VALUES (?, ?)').run(title || url, url).lastInsertRowid;
+  res.json({ ok: true, id });
+});
+
+app.delete('/api/admin/qr-codes/:id', adminAuth, (req, res) => {
+  db.prepare('DELETE FROM qr_codes WHERE id = ?').run(Number(req.params.id));
+  res.json({ ok: true });
+});
+
+// QR rasm: /api/admin/qr?data=...&format=svg|png&size=1200&dl=nom
+app.get('/api/admin/qr', adminAuth, async (req, res) => {
+  const data = String(req.query.data || '').slice(0, 1500);
+  if (!data) return res.status(400).json({ error: 'data kerak' });
+  const opts = { errorCorrectionLevel: 'M', margin: 2, color: { dark: '#1b1b1f', light: '#ffffff' } };
+  const dl = String(req.query.dl || '').replace(/[^\w.-]+/g, '_').slice(0, 60);
+  try {
+    if (req.query.format === 'png') {
+      const size = Math.min(Math.max(Number(req.query.size) || 1200, 200), 4000);
+      const buf = await QRCode.toBuffer(data, { ...opts, type: 'png', width: size });
+      res.type('png');
+      if (dl) res.setHeader('Content-Disposition', `attachment; filename="${dl}.png"`);
+      return res.send(buf);
+    }
+    const svg = await QRCode.toString(data, { ...opts, type: 'svg' });
+    res.type('image/svg+xml');
+    if (dl) res.setHeader('Content-Disposition', `attachment; filename="${dl}.svg"`);
+    res.send(svg);
+  } catch (e) {
+    res.status(400).json({ error: 'QR yaratib bo\'lmadi: matn juda uzun' });
+  }
+});
+
 // ---------- Statik fayllar ----------
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', fallthrough: false }));
 app.get(['/admin', '/admin/'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin', 'index.html')));
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+// HTML/CSS/JS har safar ETag orqali tekshiriladi — yangilanish darhol hammaga yetib boradi
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
 app.use((req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 

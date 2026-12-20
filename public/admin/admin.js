@@ -136,7 +136,7 @@
   });
 
   function switchTab(tab) {
-    if (!['stats', 'questions', 'participants', 'draw'].includes(tab)) tab = 'stats';
+    if (!['stats', 'questions', 'participants', 'draw', 'qr'].includes(tab)) tab = 'stats';
     current = tab;
     try { localStorage.setItem('uyda_admin_tab', tab); } catch (e) { /* ignore */ }
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
@@ -145,6 +145,7 @@
     if (tab === 'questions') loadQuestions();
     if (tab === 'participants') loadParticipants();
     if (tab === 'draw') loadDraw();
+    if (tab === 'qr') loadQr();
   }
 
   function fullscreen(el) {
@@ -228,11 +229,7 @@
     }
     list.innerHTML = questions
       .map((q, i) => {
-        const video = q.video
-          ? '🎬 Yuklangan video'
-          : q.video_url
-          ? '🔗 ' + esc(q.video_url)
-          : '⚠️ Video biriktirilmagan';
+        const video = q.videos.length ? '🎬 ' + q.videos.length + ' ta video' : '⚠️ Video biriktirilmagan';
         return `<div class="qi" data-id="${q.id}">
           <div class="qi-order">
             <button class="icon-btn" data-act="up" ${i === 0 ? 'disabled' : ''} title="Yuqoriga">↑</button>
@@ -243,7 +240,12 @@
             <div class="qi-text">${esc(q.text)}</div>
             <div class="qi-video">${video}</div>
             <div class="qi-opts">${q.options
-              .map((o, j) => `<span class="${o.is_correct ? 'ok' : ''}">${LETTERS[j] || j + 1}. ${esc(o.text)}${o.is_correct ? ' ✓' : ''}</span>`)
+              .map(
+                (o, j) =>
+                  `<span class="${o.is_correct ? 'ok' : ''}">${LETTERS[j] || j + 1}. ${esc(o.text)}${o.video ? ' 🎬' : ''}${
+                    o.is_correct ? ' ✓' : ''
+                  }</span>`
+              )
               .join('')}</div>
           </div>
           <div class="qi-actions">
@@ -263,7 +265,7 @@
     const act = b.dataset.act;
     if (act === 'edit') return openEditor(questions[idx]);
     if (act === 'del') {
-      if (!confirm('Savol va unga berilgan barcha javoblar o\'chiriladi. Davom etasizmi?')) return;
+      if (!confirm('Savol, uning videolari va unga berilgan barcha javoblar o\'chiriladi. Davom etasizmi?')) return;
       try {
         await api('/api/admin/questions/' + id, { method: 'DELETE' });
         toast('Savol o\'chirildi');
@@ -285,13 +287,129 @@
 
   $('add-question').addEventListener('click', () => openEditor(null));
 
+  // --- Video yuklash (har bir fayl alohida so'rov bilan) ---
+  let pendingUploads = 0;
+  function uploadVideo(file, onProgress) {
+    return new Promise((resolve, reject) => {
+      if (file.size > maxVideoMb * 1024 * 1024) return reject(new Error(`Video hajmi ${maxVideoMb} MB dan oshmasligi kerak.`));
+      const fd = new FormData();
+      fd.append('video', file);
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/admin/upload');
+      xhr.upload.onprogress = (ev) => { if (ev.lengthComputable && onProgress) onProgress(Math.round((ev.loaded / ev.total) * 100)); };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
+        if (xhr.status === 401) { showLogin(); return reject(new Error('Kirish talab qilinadi')); }
+        if (xhr.status === 413) return reject(new Error('Video juda katta (server chegarasi).'));
+        if (xhr.status >= 400) return reject(new Error(data.error || 'Yuklashda xatolik'));
+        resolve(data);
+      };
+      xhr.onerror = () => reject(new Error('Tarmoq xatosi. Qayta urinib ko\'ring.'));
+      xhr.send(fd);
+    });
+  }
+  function trackUpload(delta) {
+    pendingUploads += delta;
+    const save = $('q-save');
+    if (save) {
+      save.disabled = pendingUploads > 0;
+      save.textContent = pendingUploads > 0 ? 'Video yuklanmoqda...' : 'Saqlash';
+    }
+  }
+
+  // --- Savol videolari ro'yxati ---
+  let edVideos = [];
+  function renderEdVideos() {
+    const box = $('ed-videos');
+    if (!box) return;
+    if (!edVideos.length) {
+      box.innerHTML = '<p class="muted small ved-empty">Hali video qo\'shilmagan</p>';
+      return;
+    }
+    box.innerHTML = edVideos
+      .map((v, i) => {
+        let body;
+        if (v.uploading) {
+          body = `<div class="ved-name">${esc(v.name)}</div><div class="upload-progress"><i style="width:${v.progress || 0}%"></i></div><small class="muted">Yuklanmoqda... ${v.progress || 0}%</small>`;
+        } else if (v.file) {
+          body = `<video src="${esc(v.src)}" controls preload="metadata" playsinline></video>`;
+        } else {
+          body = `<div class="ved-url">🔗 <a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.url)}</a></div>`;
+        }
+        return `<div class="ved" data-i="${i}">
+          <span class="vnum">${i + 1}-video</span>
+          <div class="ved-body">${body}</div>
+          <div class="ved-actions">
+            <button type="button" class="icon-btn" data-vact="up" ${i === 0 ? 'disabled' : ''} title="Yuqoriga">↑</button>
+            <button type="button" class="icon-btn" data-vact="down" ${i === edVideos.length - 1 ? 'disabled' : ''} title="Pastga">↓</button>
+            <button type="button" class="icon-btn" data-vact="del" title="O'chirish">✕</button>
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  async function addQuestionFiles(files) {
+    for (const file of files) {
+      const item = { uploading: true, name: file.name, progress: 0 };
+      edVideos.push(item);
+      renderEdVideos();
+      trackUpload(1);
+      uploadVideo(file, (p) => {
+        item.progress = p;
+        const el = document.querySelector(`.ved[data-i="${edVideos.indexOf(item)}"]`);
+        if (el) {
+          const bar = el.querySelector('.upload-progress i');
+          const lbl = el.querySelector('small');
+          if (bar) bar.style.width = p + '%';
+          if (lbl) lbl.textContent = 'Yuklanmoqda... ' + p + '%';
+        }
+      })
+        .then((r) => {
+          item.uploading = false;
+          item.file = r.file;
+          item.src = r.src;
+        })
+        .catch((err) => {
+          const i = edVideos.indexOf(item);
+          if (i > -1) edVideos.splice(i, 1);
+          toast(file.name + ': ' + err.message, true);
+        })
+        .finally(() => {
+          trackUpload(-1);
+          renderEdVideos();
+        });
+    }
+  }
+
+  // --- Variant qatorlari ---
   function optionRow(o) {
-    return `<div class="opt-row">
+    return `<div class="opt-row" data-video="${o && o.video_file ? esc(o.video_file) : ''}" data-src="${o && o.video ? esc(o.video) : ''}">
       <span class="ltr"></span>
-      <label class="ok" title="To'g'ri javob"><input type="checkbox" class="o-ok" ${o && o.is_correct ? 'checked' : ''} /> to'g'ri</label>
-      <input class="o-text" maxlength="500" placeholder="Variant matni" value="${o ? esc(o.text) : ''}" data-id="${o && o.id ? o.id : ''}" />
+      <label class="ok" title="To'g'ri javob"><input type="checkbox" class="o-ok" ${o && o.is_correct ? 'checked' : ''} /> <span>to'g'ri</span></label>
+      <div class="o-main">
+        <input class="o-text" maxlength="500" placeholder="Variant matni" value="${o ? esc(o.text) : ''}" data-id="${o && o.id ? o.id : ''}" />
+        <div class="o-vstate"></div>
+      </div>
+      <button type="button" class="icon-btn o-vid" title="Variantga video biriktirish">🎬</button>
       <button type="button" class="icon-btn o-del" title="Variantni o'chirish">✕</button>
     </div>`;
+  }
+
+  function paintOptionVideo(row) {
+    const st = row.querySelector('.o-vstate');
+    const btn = row.querySelector('.o-vid');
+    if (row.dataset.uploading) {
+      st.innerHTML = `<span class="vchip">⏳ Yuklanmoqda... ${row.dataset.uploading}%</span>`;
+    } else if (row.dataset.video) {
+      st.innerHTML = `<span class="vchip on">🎬 Video biriktirilgan · <a href="${esc(row.dataset.src)}" target="_blank" rel="noopener">ko'rish</a>
+        <button type="button" class="vchip-x" title="Videoni olib tashlash">✕</button></span>`;
+    } else {
+      st.innerHTML = '';
+    }
+    btn.classList.toggle('active', !!row.dataset.video);
+    btn.title = row.dataset.video ? 'Videoni almashtirish' : 'Variantga video biriktirish';
   }
 
   function relabel() {
@@ -302,29 +420,34 @@
 
   function openEditor(q) {
     editorOpen = true;
+    pendingUploads = 0;
+    edVideos = q
+      ? q.videos.map((v) => (v.type === 'file' ? { file: v.file, src: v.src } : { url: v.src }))
+      : [];
     const opts = q ? q.options : [null, null, null, null];
-    const hasFile = q && q.video;
     openModal(`
       <h3>${q ? 'Savolni tahrirlash' : 'Yangi savol'}</h3>
       <form id="q-form">
         <label class="field"><span>Savol matni</span>
           <textarea id="q-text" maxlength="1000" required placeholder="Savolni yozing...">${q ? esc(q.text) : ''}</textarea></label>
 
-        <div class="field"><span>Video</span>
-          ${hasFile ? `<div class="video-preview"><video src="${esc(q.video)}" controls preload="metadata" playsinline></video></div>
-            <label class="check-line"><input type="checkbox" id="q-remove-video" /> Joriy videoni o'chirish</label>` : ''}
-          <input type="file" id="q-file" accept="video/*" />
-          <small class="muted">Kompyuter yoki telefondan video tanlang (maks. ${maxVideoMb} MB). Yangi video tanlansa eskisi almashtiriladi.</small>
-          <div class="or">— yoki —</div>
-          <input type="url" id="q-url" placeholder="YouTube yoki .mp4 havola (ixtiyoriy)" value="${q && q.video_url ? esc(q.video_url) : ''}" />
+        <div class="field"><span>Savol videolari (ketma-ketlikda ko'rsatiladi)</span></div>
+        <div id="ed-videos" class="ed-videos"></div>
+        <div class="ed-video-actions">
+          <label class="btn btn-ghost btn-sm file-btn">+ Video yuklash<input type="file" id="ed-file" accept="video/*" multiple /></label>
+          <button type="button" class="btn btn-ghost btn-sm" id="ed-add-url">+ YouTube / havola</button>
         </div>
+        <div class="url-line" id="url-line" hidden>
+          <input type="url" id="ed-url" placeholder="https://youtu.be/... yoki https://.../video.mp4" />
+          <button type="button" class="btn btn-primary btn-sm" id="ed-url-ok">Qo'shish</button>
+        </div>
+        <p class="muted small">Bir vaqtda bir nechta video tanlash mumkin (maks. ${maxVideoMb} MB har biri).</p>
 
-        <div class="field"><span>Variantlar (to'g'ri javob(lar)ni belgilang)</span></div>
+        <div class="field" style="margin-top:14px"><span>Variantlar — to'g'ri javob(lar)ni belgilang, 🎬 bilan variantga video biriktiring</span></div>
         <div class="opt-rows" id="opt-rows">${opts.map(optionRow).join('')}</div>
         <button type="button" class="btn btn-ghost btn-sm" id="add-opt">+ Variant qo'shish</button>
         <p class="muted small">Bir nechta to'g'ri javob belgilansa, ishtirokchi bir nechta variantni tanlay oladi.</p>
 
-        <div class="upload-progress" id="up-prog" hidden><i></i></div>
         <p class="error" id="q-error"></p>
         <div class="modal-actions">
           <button type="button" class="btn btn-ghost" data-close>Bekor qilish</button>
@@ -332,20 +455,99 @@
         </div>
       </form>`);
     relabel();
+    renderEdVideos();
+    document.querySelectorAll('#opt-rows .opt-row').forEach(paintOptionVideo);
+
+    $('ed-file').addEventListener('change', (e) => {
+      const files = [...e.target.files];
+      e.target.value = '';
+      addQuestionFiles(files);
+    });
+    $('ed-add-url').addEventListener('click', () => {
+      $('url-line').hidden = false;
+      $('ed-url').focus();
+    });
+    const addUrl = () => {
+      const u = $('ed-url').value.trim();
+      if (!/^https?:\/\//i.test(u)) return toast('Havola http:// yoki https:// bilan boshlanishi kerak', true);
+      edVideos.push({ url: u });
+      $('ed-url').value = '';
+      $('url-line').hidden = true;
+      renderEdVideos();
+    };
+    $('ed-url-ok').addEventListener('click', addUrl);
+    $('ed-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addUrl(); } });
+
+    $('ed-videos').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-vact]');
+      if (!b) return;
+      const i = Number(b.closest('.ved').dataset.i);
+      const act = b.dataset.vact;
+      if (act === 'del') {
+        if (edVideos[i].uploading) return toast('Video yuklanib bo\'lishini kuting', true);
+        edVideos.splice(i, 1);
+      } else {
+        const j = act === 'up' ? i - 1 : i + 1;
+        if (j < 0 || j >= edVideos.length) return;
+        [edVideos[i], edVideos[j]] = [edVideos[j], edVideos[i]];
+      }
+      renderEdVideos();
+    });
 
     $('add-opt').addEventListener('click', () => {
       $('opt-rows').insertAdjacentHTML('beforeend', optionRow(null));
       relabel();
-      const inputs = document.querySelectorAll('#opt-rows .o-text');
-      inputs[inputs.length - 1].focus();
+      const rows = document.querySelectorAll('#opt-rows .opt-row');
+      paintOptionVideo(rows[rows.length - 1]);
+      rows[rows.length - 1].querySelector('.o-text').focus();
     });
+
     $('opt-rows').addEventListener('click', (e) => {
-      const del = e.target.closest('.o-del');
-      if (!del) return;
-      if (document.querySelectorAll('#opt-rows .opt-row').length <= 2) return toast('Kamida 2 ta variant bo\'lishi kerak', true);
-      del.closest('.opt-row').remove();
-      relabel();
+      const row = e.target.closest('.opt-row');
+      if (!row) return;
+      if (e.target.closest('.o-del')) {
+        if (row.dataset.uploading) return toast('Video yuklanib bo\'lishini kuting', true);
+        if (document.querySelectorAll('#opt-rows .opt-row').length <= 2) return toast('Kamida 2 ta variant bo\'lishi kerak', true);
+        row.remove();
+        relabel();
+        return;
+      }
+      if (e.target.closest('.vchip-x')) {
+        row.dataset.video = '';
+        row.dataset.src = '';
+        paintOptionVideo(row);
+        return;
+      }
+      if (e.target.closest('.o-vid')) {
+        if (row.dataset.uploading) return;
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'video/*';
+        input.addEventListener('change', () => {
+          const file = input.files[0];
+          if (!file) return;
+          row.dataset.uploading = '0';
+          paintOptionVideo(row);
+          trackUpload(1);
+          uploadVideo(file, (p) => {
+            row.dataset.uploading = String(p);
+            paintOptionVideo(row);
+          })
+            .then((r) => {
+              row.dataset.video = r.file;
+              row.dataset.src = r.src;
+            })
+            .catch((err) => toast(err.message, true))
+            .finally(() => {
+              delete row.dataset.uploading;
+              trackUpload(-1);
+              paintOptionVideo(row);
+            });
+        });
+        input.click();
+      }
     });
+
     $('q-form').addEventListener('submit', (e) => {
       e.preventDefault();
       saveQuestion(q);
@@ -353,63 +555,38 @@
     setTimeout(() => $('q-text').focus(), 50);
   }
 
-  function saveQuestion(q) {
+  async function saveQuestion(q) {
+    const err = $('q-error');
+    err.textContent = '';
+    if (pendingUploads > 0) return (err.textContent = 'Videolar yuklanib bo\'lishini kuting.');
     const text = $('q-text').value.trim();
     const options = [...document.querySelectorAll('#opt-rows .opt-row')]
       .map((r) => ({
         id: r.querySelector('.o-text').dataset.id || null,
         text: r.querySelector('.o-text').value.trim(),
         is_correct: r.querySelector('.o-ok').checked,
+        video: r.dataset.video || null,
       }))
       .filter((o) => o.text);
-    const err = $('q-error');
-    err.textContent = '';
     if (!text) return (err.textContent = 'Savol matnini kiriting.');
     if (options.length < 2) return (err.textContent = 'Kamida 2 ta variant kiriting.');
     if (!options.some((o) => o.is_correct)) return (err.textContent = 'Kamida bitta to\'g\'ri javobni belgilang.');
+    const videos = edVideos.map((v) => (v.file ? { file: v.file } : { url: v.url }));
 
-    const file = $('q-file').files[0];
-    if (file && file.size > maxVideoMb * 1024 * 1024) return (err.textContent = `Video hajmi ${maxVideoMb} MB dan oshmasligi kerak.`);
-
-    const fd = new FormData();
-    fd.append('text', text);
-    fd.append('options', JSON.stringify(options));
-    fd.append('video_url', $('q-url').value.trim());
-    if ($('q-remove-video') && $('q-remove-video').checked) fd.append('remove_video', '1');
-    if (file) fd.append('video', file);
-
-    const xhr = new XMLHttpRequest();
-    xhr.open(q ? 'PUT' : 'POST', q ? '/api/admin/questions/' + q.id : '/api/admin/questions');
-    const prog = $('up-prog');
     const save = $('q-save');
     save.disabled = true;
-    if (file) {
-      prog.hidden = false;
-      xhr.upload.onprogress = (ev) => {
-        if (ev.lengthComputable) {
-          prog.firstElementChild.style.width = Math.round((ev.loaded / ev.total) * 100) + '%';
-          save.textContent = 'Yuklanmoqda... ' + Math.round((ev.loaded / ev.total) * 100) + '%';
-        }
-      };
-    }
-    xhr.onload = () => {
-      save.disabled = false;
-      save.textContent = 'Saqlash';
-      let data = {};
-      try { data = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
-      if (xhr.status === 401) { closeModal(); return showLogin(); }
-      if (xhr.status === 413) { err.textContent = 'Video juda katta (server chegarasi). Nginx client_max_body_size ni tekshiring.'; return; }
-      if (xhr.status >= 400) { err.textContent = data.error || 'Saqlashda xatolik'; return; }
+    try {
+      await api(q ? '/api/admin/questions/' + q.id : '/api/admin/questions', {
+        method: q ? 'PUT' : 'POST',
+        body: { text, videos, options },
+      });
       closeModal();
       toast('Savol saqlandi ✓');
       loadQuestions();
-    };
-    xhr.onerror = () => {
+    } catch (e) {
+      err.textContent = e.message;
       save.disabled = false;
-      save.textContent = 'Saqlash';
-      err.textContent = 'Tarmoq xatosi. Qayta urinib ko\'ring.';
-    };
-    xhr.send(fd);
+    }
   }
 
   // ---------- Ishtirokchilar ----------
@@ -616,6 +793,119 @@
       $('draw-caption').textContent = 'Generatsiya tugmasini bosing';
       loadDraw();
     } catch (err) { toast(err.message, true); }
+  });
+
+  // ---------- QR kodlar ----------
+  const qrSrc = (data, format, dl) =>
+    '/api/admin/qr?data=' + encodeURIComponent(data) + '&format=' + (format || 'svg') + (format === 'png' ? '&size=2000' : '') +
+    (dl ? '&dl=' + encodeURIComponent(dl) : '');
+  const slug = (s) => String(s || 'qr').toLowerCase().replace(/^https?:\/\//, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'qr';
+
+  let qrMain = null;
+  let qrExtra = [];
+
+  async function loadQr() {
+    let d;
+    try { d = await api('/api/admin/qr-codes'); } catch (e) { return; }
+    qrMain = d.main;
+    qrExtra = d.extra;
+    $('qr-main-img').src = qrSrc(qrMain.url, 'svg');
+    $('qr-main-url').textContent = qrMain.url;
+    $('qr-main-png').href = qrSrc(qrMain.url, 'png', 'viktorina-qr');
+    $('qr-main-svg').href = qrSrc(qrMain.url, 'svg', 'viktorina-qr');
+
+    $('qr-grid').innerHTML = qrExtra.length
+      ? qrExtra
+          .map(
+            (q) => `<div class="qr-card" data-id="${q.id}">
+              <img src="${esc(qrSrc(q.url, 'svg'))}" alt="${esc(q.title)}" loading="lazy" />
+              <b>${esc(q.title)}</b>
+              <small>${esc(q.url)}</small>
+              <div class="qr-card-actions">
+                <button class="btn btn-ghost btn-sm" data-qact="print">🖨</button>
+                <a class="btn btn-ghost btn-sm" href="${esc(qrSrc(q.url, 'png', slug(q.title)))}">⬇ PNG</a>
+                <button class="btn btn-danger btn-sm" data-qact="del">🗑</button>
+              </div>
+            </div>`
+          )
+          .join('')
+      : '<p class="muted small">Hali qo\'shimcha QR kod yo\'q. Yuqoridagi formadan yarating.</p>';
+  }
+
+  function printPoster(title, url, heading, sub) {
+    const w = window.open('', '_blank');
+    if (!w) return toast('Brauzer yangi oynani blokladi. Pop-up\'ga ruxsat bering.', true);
+    const img = location.origin + qrSrc(url, 'svg');
+    w.document.write(`<!DOCTYPE html><html lang="uz"><head><meta charset="utf-8"><title>${esc(title)}</title>
+      <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+      <style>
+        @page { size: A4; margin: 14mm; }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Manrope, system-ui, sans-serif; color: #1b1b1f; text-align: center; }
+        .p { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px;
+             border: 6px solid #ff5000; border-radius: 28px; }
+        .logo { height: 70px; }
+        h1 { font-size: 46px; margin: 6px 0 0; line-height: 1.1; }
+        h1 span { color: #ff5000; }
+        .sub { font-size: 22px; color: #555; margin: 0; max-width: 560px; }
+        .qr { width: 118mm; height: 118mm; padding: 6px; border: 3px solid #ffd2bc; border-radius: 22px; }
+        .url { font-size: 20px; font-weight: 700; color: #e04600; word-break: break-all; }
+        .steps { font-size: 17px; color: #444; }
+        @media print { .p { min-height: calc(297mm - 28mm); } }
+      </style></head><body><div class="p">
+        <img class="logo" src="${location.origin}/img/logo.png" alt="Uyda">
+        <h1>${heading}</h1>
+        <p class="sub">${esc(sub)}</p>
+        <img class="qr" id="qr" src="${esc(img)}" alt="QR">
+        <div class="url">${esc(url)}</div>
+        <div class="steps">📱 Telefon kamerasini QR kodga qarating → havolani bosing</div>
+      </div>
+      <script>
+        var i=document.getElementById('qr');
+        function go(){ setTimeout(function(){ window.print(); }, 300); }
+        if (i.complete) go(); else i.onload = go;
+      <\/script></body></html>`);
+    w.document.close();
+  }
+
+  $('qr-main-print').addEventListener('click', () => {
+    if (!qrMain) return;
+    printPoster(
+      'Viktorina QR',
+      qrMain.url,
+      'Viktorinaga <span>qo\'shiling!</span> ⭐',
+      'Skaner qiling, ism-familiyangizni kiriting va sovg\'alar o\'yinida ishtirok eting'
+    );
+  });
+
+  $('qr-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = $('qr-title').value.trim();
+    const url = $('qr-url').value.trim();
+    if (!url) return;
+    try {
+      await api('/api/admin/qr-codes', { method: 'POST', body: { title, url } });
+      $('qr-title').value = '';
+      $('qr-url').value = '';
+      toast('QR kod yaratildi ✓');
+      loadQr();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $('qr-grid').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-qact]');
+    if (!b) return;
+    const id = Number(b.closest('.qr-card').dataset.id);
+    const q = qrExtra.find((x) => x.id === id);
+    if (!q) return;
+    if (b.dataset.qact === 'print') return printPoster(q.title, q.url, esc(q.title), 'Telefon kamerasi bilan skaner qiling');
+    if (b.dataset.qact === 'del') {
+      if (!confirm('"' + q.title + '" QR kodi o\'chirilsinmi?')) return;
+      try {
+        await api('/api/admin/qr-codes/' + id, { method: 'DELETE' });
+        loadQr();
+      } catch (err) { toast(err.message, true); }
+    }
   });
 
   boot();

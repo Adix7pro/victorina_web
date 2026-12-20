@@ -107,25 +107,22 @@
     return m ? m[1] : null;
   }
 
-  function renderMedia(q) {
-    const box = $('q-media');
-    box.innerHTML = '';
-    const src = q.video || q.video_url;
-    if (!src) return;
-
-    const yt = !q.video && youtubeId(src);
+  // Bitta video pleyer (fayl, YouTube yoki to'g'ridan-to'g'ri havola)
+  function buildPlayer(v, label) {
+    const box = document.createElement('div');
+    box.className = 'q-media';
+    const yt = v.type !== 'file' && youtubeId(v.src);
     if (yt) {
       const iframe = document.createElement('iframe');
       iframe.src = 'https://www.youtube-nocookie.com/embed/' + yt + '?rel=0&playsinline=1';
       iframe.allow = 'accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen';
       iframe.allowFullscreen = true;
-      iframe.title = 'Savol videosi';
+      iframe.title = label || 'Video';
       box.appendChild(iframe);
-      return;
+      return { el: box, video: null };
     }
-
     const video = document.createElement('video');
-    video.src = src;
+    video.src = v.src;
     video.controls = true;
     video.playsInline = true;
     video.setAttribute('playsinline', '');
@@ -136,7 +133,8 @@
     cover.type = 'button';
     cover.className = 'play-cover';
     cover.setAttribute('aria-label', 'Videoni ko\'rish');
-    cover.innerHTML = '<span class="play-btn">▶</span><span class="play-label">Videoni ko\'rish uchun bosing</span>';
+    cover.innerHTML = '<span class="play-btn">▶</span><span class="play-label"></span>';
+    cover.querySelector('.play-label').textContent = (label ? label + ' — ' : '') + 'ko\'rish uchun bosing';
     cover.addEventListener('click', () => {
       cover.remove();
       const p = video.play();
@@ -144,7 +142,70 @@
     });
     video.addEventListener('play', () => cover.remove(), { once: true });
     box.appendChild(cover);
+    return { el: box, video };
   }
+
+  // Savol videolari: bir nechta bo'lsa — "1-video", "2-video" tablari
+  function renderMedia(q) {
+    const box = $('q-videos');
+    box.innerHTML = '';
+    const vids = q.videos || [];
+    if (!vids.length) return;
+
+    let tabs = null;
+    const holder = document.createElement('div');
+    const show = (i) => {
+      holder.innerHTML = '';
+      const label = vids.length > 1 ? i + 1 + '-video' : '';
+      const p = buildPlayer(vids[i], label);
+      holder.appendChild(p.el);
+      if (tabs) {
+        tabs.querySelectorAll('button').forEach((b, j) => b.classList.toggle('active', j === i));
+        if (p.video) {
+          p.video.addEventListener('ended', () => {
+            tabs.children[i].classList.add('seen');
+            if (i + 1 < vids.length) show(i + 1);
+          });
+        }
+      }
+    };
+    if (vids.length > 1) {
+      tabs = document.createElement('div');
+      tabs.className = 'vtabs';
+      vids.forEach((v, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = '🎬 ' + (i + 1) + '-video';
+        b.addEventListener('click', () => show(i));
+        tabs.appendChild(b);
+      });
+      box.appendChild(tabs);
+    }
+    box.appendChild(holder);
+    show(0);
+  }
+
+  // Variant videosi uchun oyna
+  function openVideoModal(src, title) {
+    $('vmodal-title').textContent = title;
+    const body = $('vmodal-body');
+    body.innerHTML = '';
+    const p = buildPlayer({ type: 'file', src }, '');
+    body.appendChild(p.el);
+    $('vmodal').hidden = false;
+    document.body.style.overflow = 'hidden';
+    if (p.video) {
+      const pr = p.video.play();
+      if (pr && pr.then) pr.then(() => { const c = p.el.querySelector('.play-cover'); if (c) c.remove(); }).catch(() => {});
+    }
+  }
+  function closeVideoModal() {
+    $('vmodal').hidden = true;
+    $('vmodal-body').innerHTML = '';
+    document.body.style.overflow = '';
+  }
+  $('vmodal').addEventListener('click', (e) => { if (e.target.closest('[data-vclose]')) closeVideoModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('vmodal').hidden) closeVideoModal(); });
 
   function renderQuestion() {
     const q = state.questions[state.idx];
@@ -163,6 +224,9 @@
     wrap.innerHTML = '';
     wrap.setAttribute('aria-label', q.text);
     q.options.forEach((o, i) => {
+      const line = document.createElement('div');
+      line.className = 'option-line';
+
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'option' + (q.multiple ? ' multi' : '');
@@ -176,7 +240,18 @@
       t.textContent = o.text;
       b.append(letter, t);
       b.addEventListener('click', () => toggleOption(q, o.id));
-      wrap.appendChild(b);
+      line.appendChild(b);
+
+      if (o.video) {
+        const vb = document.createElement('button');
+        vb.type = 'button';
+        vb.className = 'ovideo';
+        vb.innerHTML = '<span aria-hidden="true">▶</span><small>Video</small>';
+        vb.setAttribute('aria-label', (LETTERS[i] || i + 1) + ' variant videosini ko\'rish');
+        vb.addEventListener('click', () => openVideoModal(o.video, (LETTERS[i] || i + 1) + '. ' + o.text));
+        line.appendChild(vb);
+      }
+      wrap.appendChild(line);
     });
     paintSelection();
 
@@ -273,7 +348,7 @@
   function showDone() {
     const p = state.participant;
     $('done-name').textContent = p ? p.first_name : '';
-    $('q-media').innerHTML = '';
+    $('q-videos').innerHTML = '';
     show('view-done');
     confetti();
   }

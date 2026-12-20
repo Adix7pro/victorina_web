@@ -50,6 +50,36 @@ CREATE TABLE IF NOT EXISTS answers (
   UNIQUE(participant_id, question_id)
 );
 CREATE INDEX IF NOT EXISTS idx_answers_q ON answers(question_id);
+
+CREATE TABLE IF NOT EXISTS question_videos (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+  video_path  TEXT,
+  video_url   TEXT,
+  position    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_qvideos_q ON question_videos(question_id);
+
+CREATE TABLE IF NOT EXISTS qr_codes (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  title      TEXT NOT NULL,
+  url        TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `);
+
+// --- Migratsiya: variantlarga video ustuni ---
+const optionCols = db.prepare('PRAGMA table_info(options)').all().map((c) => c.name);
+if (!optionCols.includes('video_path')) db.exec('ALTER TABLE options ADD COLUMN video_path TEXT');
+
+// --- Migratsiya: eski "bitta video" maydonlarini question_videos jadvaliga ko'chirish ---
+db.transaction(() => {
+  const legacy = db
+    .prepare('SELECT id, video_path, video_url FROM questions WHERE video_path IS NOT NULL OR video_url IS NOT NULL')
+    .all();
+  const ins = db.prepare('INSERT INTO question_videos (question_id, video_path, video_url, position) VALUES (?, ?, ?, 0)');
+  for (const q of legacy) ins.run(q.id, q.video_path, q.video_path ? null : q.video_url);
+  if (legacy.length) db.prepare('UPDATE questions SET video_path = NULL, video_url = NULL').run();
+})();
 
 module.exports = db;

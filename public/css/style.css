@@ -214,6 +214,33 @@ img { max-width: 100%; display: block; }
 
 .q-media { border-radius: 16px; overflow: hidden; background: #1b1b1f; aspect-ratio: 16 / 9; max-height: 56vh; width: 100%; position: relative; }
 .q-media:empty { display: none; }
+.vtabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+.vtabs::-webkit-scrollbar { display: none; }
+.vtabs button {
+  flex: none; appearance: none; border: 1.5px solid #ffd2bc; background: #fff; color: var(--brand-dark);
+  font: inherit; font-weight: 700; font-size: 13px; padding: 7px 13px; border-radius: 999px; cursor: pointer;
+}
+.vtabs button.seen { border-color: #ff9a66; }
+.vtabs button.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+.option-line { display: flex; gap: 8px; align-items: stretch; }
+.option-line .option { flex: 1; min-width: 0; }
+.ovideo {
+  flex: none; appearance: none; border: 1.5px solid #ffd2bc; background: var(--brand-soft); color: var(--brand-dark);
+  border-radius: 14px; width: 64px; display: grid; place-items: center; align-content: center; gap: 1px;
+  cursor: pointer; font: inherit; font-size: 18px; transition: background .18s, transform .12s;
+  -webkit-tap-highlight-color: transparent;
+}
+.ovideo small { font-size: 11px; font-weight: 700; }
+.ovideo:hover { background: #ffe2d3; transform: translateY(-1px); }
+@media (max-width: 420px) { .ovideo { width: 52px; } }
+
+.vmodal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 14px; }
+.vmodal-bg { position: absolute; inset: 0; background: rgba(20, 14, 10, 0.7); }
+.vmodal-box { position: relative; width: 100%; max-width: 820px; background: #fff; border-radius: 18px; padding: 12px; box-shadow: 0 30px 80px rgba(0,0,0,.4); }
+.vmodal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 2px 4px 10px; }
+.vmodal-head b { font-size: 15px; word-break: break-word; }
+.vmodal-x { flex: none; appearance: none; border: 0; background: var(--brand-soft); color: var(--brand-dark); width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 14px; }
 .q-media video, .q-media iframe { width: 100%; height: 100%; display: block; border: 0; background: #000; object-fit: contain; }
 .q-media .play-cover {
   position: absolute; inset: 0; display: grid; place-items: center; cursor: pointer;
