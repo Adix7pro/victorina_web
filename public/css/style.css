@@ -421,3 +421,4 @@ img { max-width: 100%; display: block; }
 .res-bar-line { height: 8px; border-radius: 99px; background: #f1ebe7; overflow: hidden; }
 .res-bar-line i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--c); transition: width .9s ease; }
 .result .res-text { text-align: left; }
+.done-home { margin-top: 18px; width: 100%; }
