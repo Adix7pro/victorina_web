@@ -36,9 +36,11 @@
       <nav class="tabs" id="tabs">
         <button data-tab="stats" class="active">📊 <span>Statistika</span></button>
         <button data-tab="questions">❓ <span>Savollar</span></button>
+        <button data-tab="categories">🏷 <span>Toifalar</span></button>
         <button data-tab="participants">👥 <span>Ishtirokchilar</span></button>
         <button data-tab="draw">🎁 <span>Generatsiya</span></button>
         <button data-tab="qr">📱 <span>QR kod</span></button>
+        <button data-tab="tablo">📺 <span>Tablo</span></button>
       </nav>
       <div class="top-actions">
         <span class="live" id="live" title="Real vaqt ulanishi"><i></i><b>Jonli</b></span>
@@ -70,6 +72,32 @@
           <button class="btn btn-primary" id="add-question">+ Yangi savol</button>
         </div>
         <div id="question-list" class="question-list"></div>
+      </section>
+
+      <!-- Toifalar -->
+      <section id="tab-categories" class="tab" hidden>
+        <div class="tab-head">
+          <h2>Xodim toifalari</h2>
+          <button class="btn btn-primary" id="add-category">+ Yangi toifa</button>
+        </div>
+        <p class="muted">Toifalar — asosiy (1-) savolning variantlari. Boshqa savollardagi har bir variantni toifaga biriktirasiz.
+          Xodim yakunlaganda qaysi toifani ko'proq tanlagan bo'lsa, o'sha toifaning <b>natija matni</b> unga ko'rsatiladi.
+          Teng chiqsa — asosiy savoldagi tanlovi hal qiladi.</p>
+        <div id="cat-list" class="cat-list"></div>
+      </section>
+
+      <!-- Tablo -->
+      <section id="tab-tablo" class="tab" hidden>
+        <div class="tab-head">
+          <h2>Tablo (katta ekran)</h2>
+          <a class="btn btn-primary" href="/tablo" target="_blank" rel="noopener">📺 Tabloni ochish</a>
+        </div>
+        <p class="muted">Katta ekranda <b>/tablo</b> sahifasini oching (F11 — to'liq ekran). Bu yerda nimani ko'rsatishni tanlang —
+          tablo darhol almashadi va javoblar real vaqtda yangilanib turadi.</p>
+        <h3 class="tb-h">Umumiy</h3>
+        <div id="tablo-modes" class="tb-grid"></div>
+        <h3 class="tb-h">Savollar bo'yicha</h3>
+        <div id="tablo-questions" class="tb-grid"></div>
       </section>
 
       <!-- Ishtirokchilar -->

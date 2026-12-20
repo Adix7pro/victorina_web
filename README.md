@@ -16,6 +16,17 @@ Jamoa uchun video-viktorina sayti.
 
 ---
 
+## Viktorina qanday ishlaydi
+
+- **1-savol (asosiy)** — "Kelajakdagi 10 yilda o'zingizni qanday xodim sifatida ko'rasiz?". Variantlari — **toifalar**
+  (Oddiy xodim, Lider, Rahbar). Toifa nomi va natija matni admin paneldagi **🏷 Toifalar** bo'limida tahrirlanadi.
+- **Keyingi savollar** — bir nechta video (karusel, tepada video nomi) va variantlar. Har bir variant toifaga biriktiriladi
+  ("🎬 Har bir videoga variant yaratish" tugmasi videolardan variantlarni avtomatik tuzadi).
+- **Natija** — xodim tanlagan variantlar toifalari sanaladi, eng ko'pi natija bo'ladi (teng bo'lsa — 1-savoldagi tanlov).
+  Yakunda xodimga shu toifaning natija matni ko'rsatiladi.
+- **📺 Tablo** — katta ekranda `https://quiz.uydashop.uz/tablo` ni oching (admin login bilan). Admin paneldagi
+  **Tablo** bo'limida nimani ko'rsatishni tanlaysiz: umumiy statistika, natijalar, QR kod yoki istalgan savol.
+
 ## 1. Kompyuterda (Windows) sinab ko'rish
 
 ```powershell

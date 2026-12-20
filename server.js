@@ -83,11 +83,13 @@ function removeUpload(file) {
 
 // ---------- Ma'lumotlarni o'qish ----------
 const stmt = {
-  questions: db.prepare('SELECT * FROM questions ORDER BY position, id'),
+  questions: db.prepare("SELECT * FROM questions ORDER BY (kind = 'main') DESC, position, id"),
   question: db.prepare('SELECT * FROM questions WHERE id = ?'),
+  mainQuestion: db.prepare("SELECT * FROM questions WHERE kind = 'main' LIMIT 1"),
   options: db.prepare('SELECT * FROM options ORDER BY question_id, position, id'),
   videosAll: db.prepare('SELECT * FROM question_videos ORDER BY question_id, position, id'),
   optionsOf: db.prepare('SELECT * FROM options WHERE question_id = ? ORDER BY position, id'),
+  categories: db.prepare('SELECT * FROM categories ORDER BY position, id'),
   participants: db.prepare('SELECT * FROM participants ORDER BY id DESC'),
   participant: db.prepare('SELECT * FROM participants WHERE id = ?'),
   byToken: db.prepare('SELECT * FROM participants WHERE token = ?'),
@@ -97,17 +99,53 @@ const stmt = {
   countAnswersOf: db.prepare('SELECT COUNT(*) AS n FROM answers WHERE participant_id = ?'),
 };
 
-function loadQuestions(withCorrect) {
+// Toifa ranglari (tartib bo'yicha)
+const CAT_COLORS = ['#ff5000', '#2563eb', '#16a34a', '#9333ea', '#f59e0b', '#0891b2', '#db2777', '#65a30d'];
+function loadCategories() {
+  return stmt.categories.all().map((c, i) => ({
+    id: c.id,
+    name: c.name,
+    result_text: c.result_text,
+    color: CAT_COLORS[i % CAT_COLORS.length],
+  }));
+}
+
+// Asosiy savol variantlarini toifalar bilan moslashtirish
+const syncMainQuestion = db.transaction(() => {
+  const main = stmt.mainQuestion.get();
+  if (!main) return;
+  const cats = stmt.categories.all();
+  const existing = stmt.optionsOf.all(main.id);
+  const byCat = new Map(existing.filter((o) => o.category_id).map((o) => [o.category_id, o]));
+  const keep = new Set();
+  cats.forEach((c, i) => {
+    const o = byCat.get(c.id);
+    if (o) {
+      db.prepare('UPDATE options SET text = ?, position = ?, is_correct = 0 WHERE id = ?').run(c.name, i, o.id);
+      keep.add(o.id);
+    } else {
+      const id = db
+        .prepare('INSERT INTO options (question_id, text, is_correct, position, category_id) VALUES (?, ?, 0, ?, ?)')
+        .run(main.id, c.name, i, c.id).lastInsertRowid;
+      keep.add(id);
+    }
+  });
+  for (const o of existing) if (!keep.has(o.id)) db.prepare('DELETE FROM options WHERE id = ?').run(o.id);
+});
+syncMainQuestion();
+
+function loadQuestions(forAdmin) {
   const qs = stmt.questions.all();
   const byQ = new Map(qs.map((q) => [q.id, { options: [], videos: [], correct: 0 }]));
   for (const o of stmt.options.all()) {
     const b = byQ.get(o.question_id);
     if (!b) continue;
     const item = { id: o.id, text: o.text, video: o.video_path ? '/uploads/' + o.video_path : null };
-    if (withCorrect) {
+    if (forAdmin) {
       item.is_correct = !!o.is_correct;
       item.video_file = o.video_path || null;
       item.video_name = o.video_name || null;
+      item.category_id = o.category_id || null;
     }
     if (o.is_correct) b.correct++;
     b.options.push(item);
@@ -118,12 +156,20 @@ function loadQuestions(withCorrect) {
     b.videos.push(
       v.video_path
         ? { id: v.id, type: 'file', src: '/uploads/' + v.video_path, file: v.video_path, name: v.video_name || null }
-        : { id: v.id, type: 'url', src: v.video_url }
+        : { id: v.id, type: 'url', src: v.video_url, name: v.video_name || null }
     );
   }
   return qs.map((q, i) => {
     const b = byQ.get(q.id);
-    return { id: q.id, number: i + 1, text: q.text, videos: b.videos, multiple: b.correct > 1, options: b.options };
+    return {
+      id: q.id,
+      number: i + 1,
+      kind: q.kind === 'main' ? 'main' : 'normal',
+      text: q.text,
+      videos: b.videos,
+      multiple: b.correct > 1,
+      options: b.options,
+    };
   });
 }
 
@@ -150,10 +196,47 @@ function isCorrect(ids, set) {
   return ids.every((id) => set.has(id));
 }
 
-function participantSummary(p, totalQuestions, answersByP, cmap) {
+// ---------- Natija (toifa) hisobi ----------
+// Har bir tanlangan variantning toifasi sanaladi; eng ko'p to'plagan toifa — natija.
+// Teng bo'lsa: asosiy savolda tanlangan toifa, u ham bo'lmasa — toifalar tartibidagi birinchisi.
+function resultContext() {
+  const cats = loadCategories();
+  const optCat = new Map();
+  for (const o of stmt.options.all()) if (o.category_id) optCat.set(o.id, o.category_id);
+  const main = stmt.mainQuestion.get();
+  return { cats, optCat, mainId: main ? main.id : null };
+}
+function computeResult(answerList, ctx) {
+  if (!ctx.cats.length) return null;
+  const counts = new Map(ctx.cats.map((c) => [c.id, 0]));
+  let mainCat = null;
+  for (const a of answerList) {
+    for (const id of parseIds(a.option_ids)) {
+      const c = ctx.optCat.get(id);
+      if (!c || !counts.has(c)) continue;
+      counts.set(c, counts.get(c) + 1);
+      if (a.question_id === ctx.mainId) mainCat = c;
+    }
+  }
+  const total = [...counts.values()].reduce((s, n) => s + n, 0);
+  if (!total) return null;
+  const max = Math.max(...counts.values());
+  const tied = ctx.cats.filter((c) => counts.get(c.id) === max);
+  const win = tied.find((c) => c.id === mainCat) || tied[0];
+  const mainC = ctx.cats.find((c) => c.id === mainCat) || null;
+  return {
+    category: { id: win.id, name: win.name, result_text: win.result_text, color: win.color },
+    self: mainC ? { id: mainC.id, name: mainC.name, color: mainC.color } : null,
+    counts: ctx.cats.map((c) => ({ id: c.id, name: c.name, color: c.color, count: counts.get(c.id) })),
+    total,
+  };
+}
+
+function participantSummary(p, totalQuestions, answersByP, cmap, ctx) {
   const list = answersByP.get(p.id) || [];
   let correct = 0;
   for (const a of list) if (isCorrect(parseIds(a.option_ids), cmap.get(a.question_id))) correct++;
+  const r = computeResult(list, ctx);
   return {
     id: p.id,
     first_name: p.first_name,
@@ -167,18 +250,26 @@ function participantSummary(p, totalQuestions, answersByP, cmap) {
     answered: list.length,
     correct,
     total: totalQuestions,
+    result: r ? { name: r.category.name, color: r.category.color } : null,
+    self: r && r.self ? r.self.name : null,
   };
 }
 
-function allParticipants() {
-  const total = stmt.countQuestions.get().n;
-  const cmap = correctMap();
+function answersGrouped() {
   const answersByP = new Map();
   for (const a of stmt.answers.all()) {
     if (!answersByP.has(a.participant_id)) answersByP.set(a.participant_id, []);
     answersByP.get(a.participant_id).push(a);
   }
-  return stmt.participants.all().map((p) => participantSummary(p, total, answersByP, cmap));
+  return answersByP;
+}
+
+function allParticipants() {
+  const total = stmt.countQuestions.get().n;
+  const cmap = correctMap();
+  const ctx = resultContext();
+  const answersByP = answersGrouped();
+  return stmt.participants.all().map((p) => participantSummary(p, total, answersByP, cmap, ctx));
 }
 
 function buildStats() {
@@ -187,6 +278,8 @@ function buildStats() {
   const names = new Map(participants.map((p) => [p.id, p.first_name + ' ' + p.last_name]));
   const answers = stmt.answers.all();
   const cmap = correctMap();
+  const ctx = resultContext();
+  const catById = new Map(ctx.cats.map((c) => [c.id, c]));
 
   const byQ = new Map(questions.map((q) => [q.id, []]));
   for (const a of answers) if (byQ.has(a.question_id)) byQ.get(a.question_id).push(a);
@@ -200,22 +293,45 @@ function buildStats() {
       if (isCorrect(ids, cmap.get(q.id))) correct++;
       for (const id of ids) if (counts.has(id)) counts.get(id).push(names.get(a.participant_id) || '?');
     }
+    const hasCorrect = q.options.some((o) => o.is_correct);
     return {
       id: q.id,
       number: q.number,
+      kind: q.kind,
       text: q.text,
       multiple: q.multiple,
+      has_correct: hasCorrect,
       answered: list.length,
       correct,
-      options: q.options.map((o) => ({
-        id: o.id,
-        text: o.text,
-        is_correct: o.is_correct,
-        count: counts.get(o.id).length,
-        people: counts.get(o.id),
-      })),
+      options: q.options.map((o) => {
+        const c = o.category_id ? catById.get(o.category_id) : null;
+        return {
+          id: o.id,
+          text: o.text,
+          is_correct: o.is_correct,
+          category: c ? { id: c.id, name: c.name, color: c.color } : null,
+          count: counts.get(o.id).length,
+          people: counts.get(o.id),
+        };
+      }),
     };
   });
+
+  // Yakunlaganlarning natija toifalari bo'yicha taqsimoti
+  const answersByP = answersGrouped();
+  const resCount = new Map(ctx.cats.map((c) => [c.id, []]));
+  for (const p of participants) {
+    if (!p.completed_at) continue;
+    const r = computeResult(answersByP.get(p.id) || [], ctx);
+    if (r && resCount.has(r.category.id)) resCount.get(r.category.id).push(p.first_name + ' ' + p.last_name);
+  }
+  const results = ctx.cats.map((c) => ({
+    id: c.id,
+    name: c.name,
+    color: c.color,
+    count: resCount.get(c.id).length,
+    people: resCount.get(c.id),
+  }));
 
   const qNumber = new Map(questions.map((q) => [q.id, q.number]));
   const optText = new Map();
@@ -226,11 +342,12 @@ function buildStats() {
     .slice(0, 25)
     .map((a) => {
       const ids = parseIds(a.option_ids);
+      const set = cmap.get(a.question_id);
       return {
         name: names.get(a.participant_id) || '?',
         question: qNumber.get(a.question_id),
         answer: ids.map((id) => optText.get(id)).filter(Boolean).join(', '),
-        correct: isCorrect(ids, cmap.get(a.question_id)),
+        correct: set && set.size ? isCorrect(ids, set) : null,
         at: a.answered_at,
       };
     });
@@ -244,10 +361,10 @@ function buildStats() {
       answers: answers.length,
     },
     questions: qStats,
+    results,
     recent,
   };
 }
-
 // ---------- Video yuklash ----------
 const upload = multer({
   storage: multer.diskStorage({
@@ -283,7 +400,12 @@ function progressOf(p) {
     completed: !!p.completed_at,
     answered,
     total,
+    result: p.completed_at ? resultOf(p.id) : null,
   };
+}
+function resultOf(pid) {
+  const r = computeResult(stmt.answersOf.all(pid), resultContext());
+  return r ? { name: r.category.name, text: r.category.result_text, color: r.category.color, counts: r.counts } : null;
 }
 
 app.get('/api/config', (req, res) => {
@@ -467,6 +589,7 @@ app.post('/api/admin/upload', adminAuth, (req, res) => {
 });
 
 // --- Savolni tekshirish va saqlash ---
+const catExists = db.prepare('SELECT 1 FROM categories WHERE id = ?');
 function parseQuestionInput(body) {
   const text = String(body.text || '').trim().slice(0, 1000);
   if (!text) return { error: 'Savol matnini kiriting.' };
@@ -480,7 +603,7 @@ function parseQuestionInput(body) {
     } else if (v && v.url) {
       const u = String(v.url).trim().slice(0, 1000);
       if (!/^https?:\/\//i.test(u)) return { error: 'Video havolasi http:// yoki https:// bilan boshlanishi kerak.' };
-      videos.push({ file: null, url: u, name: null });
+      videos.push({ file: null, url: u, name: v.name ? String(v.name).slice(0, 200) : null });
     }
   }
   if (videos.length > 20) return { error: 'Bitta savolga ko\'pi bilan 20 ta video qo\'shish mumkin.' };
@@ -495,10 +618,17 @@ function parseQuestionInput(body) {
       if (!video) return { error: 'Variant videosi topilmadi. Uni qayta yuklang.' };
     }
     const videoName = video && o.video_name ? String(o.video_name).slice(0, 200) : null;
-    options.push({ id: o.id ? Number(o.id) : null, text: t, is_correct: !!o.is_correct, video, video_name: videoName });
+    const cat = o.category_id && catExists.get(Number(o.category_id)) ? Number(o.category_id) : null;
+    options.push({
+      id: o.id ? Number(o.id) : null,
+      text: t,
+      is_correct: !!o.is_correct,
+      video,
+      video_name: videoName,
+      category_id: cat,
+    });
   }
   if (options.length < 2) return { error: 'Kamida 2 ta variant kiriting.' };
-  if (!options.some((o) => o.is_correct)) return { error: 'Kamida bitta to\'g\'ri javobni belgilang.' };
   return { text, videos, options };
 }
 
@@ -506,17 +636,18 @@ function saveOptions(questionId, list) {
   const existing = new Map(stmt.optionsOf.all(questionId).map((o) => [o.id, o]));
   const keep = new Set();
   const upd = db.prepare(
-    'UPDATE options SET text = ?, is_correct = ?, position = ?, video_path = ?, video_name = ? WHERE id = ?'
+    'UPDATE options SET text = ?, is_correct = ?, position = ?, video_path = ?, video_name = ?, category_id = ? WHERE id = ?'
   );
   const ins = db.prepare(
-    'INSERT INTO options (question_id, text, is_correct, position, video_path, video_name) VALUES (?, ?, ?, ?, ?, ?)'
+    `INSERT INTO options (question_id, text, is_correct, position, video_path, video_name, category_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
   );
   list.forEach((o, i) => {
     if (o.id && existing.has(o.id)) {
-      upd.run(o.text, o.is_correct ? 1 : 0, i, o.video, o.video_name, o.id);
+      upd.run(o.text, o.is_correct ? 1 : 0, i, o.video, o.video_name, o.category_id, o.id);
       keep.add(o.id);
     } else {
-      ins.run(questionId, o.text, o.is_correct ? 1 : 0, i, o.video, o.video_name);
+      ins.run(questionId, o.text, o.is_correct ? 1 : 0, i, o.video, o.video_name, o.category_id);
     }
   });
   for (const id of existing.keys()) if (!keep.has(id)) db.prepare('DELETE FROM options WHERE id = ?').run(id);
@@ -545,6 +676,24 @@ app.post('/api/admin/questions', adminAuth, (req, res) => {
 app.put('/api/admin/questions/:id', adminAuth, (req, res) => {
   const q = stmt.question.get(Number(req.params.id));
   if (!q) return res.status(404).json({ error: 'Savol topilmadi.' });
+  if (q.kind === 'main') {
+    const text = String((req.body && req.body.text) || '').trim().slice(0, 1000);
+    if (!text) return res.status(400).json({ error: 'Savol matnini kiriting.' });
+    const data = parseQuestionInput({ ...req.body, options: [{ text: 'a' }, { text: 'b' }] });
+    if (data.error) return res.status(400).json({ error: data.error });
+    const before = filesOfQuestion(q.id);
+    db.transaction(() => {
+      db.prepare('UPDATE questions SET text = ? WHERE id = ?').run(text, q.id);
+      db.prepare('DELETE FROM question_videos WHERE question_id = ?').run(q.id);
+      const ins = db.prepare(
+        'INSERT INTO question_videos (question_id, video_path, video_url, video_name, position) VALUES (?, ?, ?, ?, ?)'
+      );
+      data.videos.forEach((v, i) => ins.run(q.id, v.file, v.url, v.name, i));
+    })();
+    removeUnreferenced(before);
+    notifyAdmins('questions');
+    return res.json({ ok: true });
+  }
   const data = parseQuestionInput(req.body || {});
   if (data.error) return res.status(400).json({ error: data.error });
   const before = filesOfQuestion(q.id);
@@ -557,6 +706,7 @@ app.put('/api/admin/questions/:id', adminAuth, (req, res) => {
 app.delete('/api/admin/questions/:id', adminAuth, (req, res) => {
   const q = stmt.question.get(Number(req.params.id));
   if (!q) return res.status(404).json({ error: 'Savol topilmadi.' });
+  if (q.kind === 'main') return res.status(400).json({ error: 'Asosiy savolni o\'chirib bo\'lmaydi.' });
   const before = filesOfQuestion(q.id);
   db.prepare('DELETE FROM questions WHERE id = ?').run(q.id);
   removeUnreferenced(before);
@@ -593,11 +743,13 @@ app.get('/api/admin/participants/:id', adminAuth, (req, res) => {
       answered: !!a,
       answered_at: a ? a.answered_at : null,
       correct: a ? isCorrect(ids, cmap.get(q.id)) : false,
+      has_correct: q.options.some((o) => o.is_correct),
       options: q.options.map((o) => ({ ...o, chosen: ids.includes(o.id) })),
     };
   });
   const summary = allParticipants().find((x) => x.id === p.id);
-  res.json({ participant: summary, questions: detail });
+  const r = computeResult(stmt.answersOf.all(p.id), resultContext());
+  res.json({ participant: summary, questions: detail, result: r });
 });
 
 app.patch('/api/admin/participants/:id', adminAuth, (req, res) => {
@@ -615,6 +767,75 @@ app.delete('/api/admin/participants/:id', adminAuth, (req, res) => {
   db.prepare('DELETE FROM participants WHERE id = ?').run(Number(req.params.id));
   notifyAdmins('participant');
   res.json({ ok: true });
+});
+
+// ---------- Admin: toifalar ----------
+app.get('/api/admin/categories', adminAuth, (req, res) => res.json({ categories: loadCategories() }));
+
+function cleanCategory(body) {
+  const name = String((body && body.name) || '').trim().slice(0, 80);
+  const text = String((body && body.result_text) || '').trim().slice(0, 3000);
+  if (!name) return { error: 'Toifa nomini kiriting.' };
+  return { name, text };
+}
+app.post('/api/admin/categories', adminAuth, (req, res) => {
+  const c = cleanCategory(req.body);
+  if (c.error) return res.status(400).json({ error: c.error });
+  const pos = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM categories').get().p;
+  const id = db.prepare('INSERT INTO categories (name, result_text, position) VALUES (?, ?, ?)').run(c.name, c.text, pos)
+    .lastInsertRowid;
+  syncMainQuestion();
+  notifyAdmins('questions');
+  res.json({ ok: true, id });
+});
+app.put('/api/admin/categories/:id', adminAuth, (req, res) => {
+  const c = cleanCategory(req.body);
+  if (c.error) return res.status(400).json({ error: c.error });
+  const r = db.prepare('UPDATE categories SET name = ?, result_text = ? WHERE id = ?').run(c.name, c.text, Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ error: 'Toifa topilmadi.' });
+  syncMainQuestion();
+  notifyAdmins('questions');
+  res.json({ ok: true });
+});
+app.delete('/api/admin/categories/:id', adminAuth, (req, res) => {
+  if (db.prepare('SELECT COUNT(*) AS n FROM categories').get().n <= 1) {
+    return res.status(400).json({ error: 'Kamida bitta toifa qolishi kerak.' });
+  }
+  db.prepare('DELETE FROM categories WHERE id = ?').run(Number(req.params.id));
+  syncMainQuestion();
+  notifyAdmins('questions');
+  res.json({ ok: true });
+});
+app.post('/api/admin/categories/reorder', adminAuth, (req, res) => {
+  const ids = Array.isArray(req.body.ids) ? req.body.ids.map(Number) : [];
+  const upd = db.prepare('UPDATE categories SET position = ? WHERE id = ?');
+  db.transaction(() => ids.forEach((id, i) => upd.run(i + 1, id)))();
+  syncMainQuestion();
+  notifyAdmins('questions');
+  res.json({ ok: true });
+});
+
+// ---------- Admin: tablo (katta ekran) ----------
+function getDisplay() {
+  try {
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'display'").get();
+    const d = row ? JSON.parse(row.value) : null;
+    if (d && ['overview', 'results', 'question', 'qr'].includes(d.mode)) return d;
+  } catch { /* ignore */ }
+  return { mode: 'overview', question_id: null };
+}
+app.get('/api/admin/display', adminAuth, (req, res) => {
+  res.json({ display: getDisplay(), stats: buildStats(), team: TEAM_NAME, url: publicUrl(req) });
+});
+app.post('/api/admin/display', adminAuth, (req, res) => {
+  const mode = String((req.body && req.body.mode) || '');
+  if (!['overview', 'results', 'question', 'qr'].includes(mode)) return res.status(400).json({ error: 'Noto\'g\'ri rejim.' });
+  const qid = mode === 'question' ? Number(req.body.question_id) : null;
+  if (mode === 'question' && !stmt.question.get(qid)) return res.status(400).json({ error: 'Savol topilmadi.' });
+  const value = JSON.stringify({ mode, question_id: qid });
+  db.prepare("INSERT INTO settings (key, value) VALUES ('display', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(value);
+  notifyAdmins('display');
+  res.json({ ok: true, display: getDisplay() });
 });
 
 // ---------- Admin: statistika ----------
@@ -712,6 +933,7 @@ function sendPage(file) {
 }
 app.get(['/admin', '/admin/', '/admin/index.html'], sendPage('admin/index.html'));
 app.get(['/', '/index.html'], sendPage('index.html'));
+app.get(['/tablo', '/tablo/'], sendPage('tablo.html'));
 // CSS/JS har safar ETag orqali tekshiriladi
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0, index: false }));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));

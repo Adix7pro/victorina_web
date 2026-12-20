@@ -60,6 +60,18 @@ CREATE TABLE IF NOT EXISTS question_videos (
 );
 CREATE INDEX IF NOT EXISTS idx_qvideos_q ON question_videos(question_id);
 
+CREATE TABLE IF NOT EXISTS categories (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT    NOT NULL,
+  result_text TEXT    NOT NULL DEFAULT '',
+  position    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT
+);
+
 CREATE TABLE IF NOT EXISTS qr_codes (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   title      TEXT NOT NULL,
@@ -72,6 +84,11 @@ CREATE TABLE IF NOT EXISTS qr_codes (
 const optionCols = db.prepare('PRAGMA table_info(options)').all().map((c) => c.name);
 if (!optionCols.includes('video_path')) db.exec('ALTER TABLE options ADD COLUMN video_path TEXT');
 if (!optionCols.includes('video_name')) db.exec('ALTER TABLE options ADD COLUMN video_name TEXT');
+if (!optionCols.includes('category_id')) {
+  db.exec('ALTER TABLE options ADD COLUMN category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL');
+}
+const questionCols = db.prepare('PRAGMA table_info(questions)').all().map((c) => c.name);
+if (!questionCols.includes('kind')) db.exec("ALTER TABLE questions ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal'");
 const qvCols = db.prepare('PRAGMA table_info(question_videos)').all().map((c) => c.name);
 if (!qvCols.includes('video_name')) db.exec('ALTER TABLE question_videos ADD COLUMN video_name TEXT');
 
@@ -83,6 +100,37 @@ db.transaction(() => {
   const ins = db.prepare('INSERT INTO question_videos (question_id, video_path, video_url, position) VALUES (?, ?, ?, 0)');
   for (const q of legacy) ins.run(q.id, q.video_path, q.video_path ? null : q.video_url);
   if (legacy.length) db.prepare('UPDATE questions SET video_path = NULL, video_url = NULL').run();
+})();
+
+// --- Boshlang'ich toifalar va asosiy savol (faqat bir marta) ---
+db.transaction(() => {
+  const seeded = db.prepare("SELECT value FROM settings WHERE key = 'seeded_categories'").get();
+  if (!seeded) {
+    if (db.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
+      const ins = db.prepare('INSERT INTO categories (name, result_text, position) VALUES (?, ?, ?)');
+      ins.run(
+        'Oddiy xodim',
+        "Siz ishonchli va mas'uliyatli xodimsiz. Topshiriqlarni sifatli bajarasiz va jamoaning mustahkam tayanchisiz. Kelajakda yangi tajribalar sizni yanada yuqoriga olib chiqadi!",
+        1
+      );
+      ins.run(
+        'Lider',
+        "Sizda yetakchilik qobiliyati bor! Atrofingizdagilarni ilhomlantirasiz va jamoani bir maqsad sari birlashtira olasiz. Bu fazilatingizni rivojlantirishda davom eting!",
+        2
+      );
+      ins.run(
+        'Rahbar',
+        "Siz rahbar sifatida fikrlaysiz: mas'uliyatni o'z zimmangizga olasiz, qaror qabul qilasiz va natija uchun javob berasiz. Katta maqsadlar sizni kutmoqda!",
+        3
+      );
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('seeded_categories', '1')").run();
+  }
+  if (!db.prepare("SELECT id FROM questions WHERE kind = 'main'").get()) {
+    db.prepare("INSERT INTO questions (text, position, kind) VALUES (?, 0, 'main')").run(
+      "Kelajakdagi 10 yilda o'zingizni qanday xodim sifatida ko'rasiz?"
+    );
+  }
 })();
 
 module.exports = db;

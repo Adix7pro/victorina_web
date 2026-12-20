@@ -10,6 +10,7 @@
   let socket = null;
   let participants = [];
   let questions = [];
+  let categories = [];
   let maxVideoMb = 500;
   let drawing = false;
   let editorOpen = false;
@@ -127,6 +128,8 @@
     else if (current === 'participants') loadParticipants();
     else if (current === 'draw' && !drawing) loadDraw();
     else if (current === 'questions' && !editorOpen && type === 'questions') loadQuestions();
+    else if (current === 'categories' && type === 'questions' && !catDirty()) loadCategories();
+    else if (current === 'tablo') loadTablo();
   }
 
   // ---------- Tablar ----------
@@ -136,7 +139,7 @@
   });
 
   function switchTab(tab) {
-    if (!['stats', 'questions', 'participants', 'draw', 'qr'].includes(tab)) tab = 'stats';
+    if (!['stats', 'questions', 'categories', 'participants', 'draw', 'qr', 'tablo'].includes(tab)) tab = 'stats';
     current = tab;
     try { localStorage.setItem('uyda_admin_tab', tab); } catch (e) { /* ignore */ }
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
@@ -146,6 +149,8 @@
     if (tab === 'participants') loadParticipants();
     if (tab === 'draw') loadDraw();
     if (tab === 'qr') loadQr();
+    if (tab === 'categories') loadCategories();
+    if (tab === 'tablo') loadTablo();
   }
 
   function fullscreen(el) {
@@ -158,6 +163,28 @@
   // ---------- Statistika ----------
   function card(label, value, accent) {
     return `<div class="card${accent ? ' accent' : ''}"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div></div>`;
+  }
+
+  function catTag(c) {
+    return c ? `<span class="cat-tag" style="--c:${esc(c.color)}">${esc(c.name)}</span>` : '';
+  }
+
+  function resultsHtml(results, completed) {
+    const max = Math.max(1, completed);
+    return `<div class="sq results-box"><div class="sq-head"><div class="sq-num">🏆</div><div>
+      <div class="sq-title">Natijalar — yakunlaganlar qaysi toifaga chiqdi</div>
+      <div class="sq-meta">Yakunlaganlar: ${completed}</div></div></div>${results
+        .map((r) => {
+          const pct = Math.round((r.count / max) * 100);
+          const people = r.people.length
+            ? `<details class="people"><summary>👤 ${r.people.length} kishi — ko'rish</summary><div class="chips">${r.people
+                .map((n) => `<span>${esc(n)}</span>`)
+                .join('')}</div></details>`
+            : '';
+          return `<div class="bar-row" style="--c:${esc(r.color)}"><div class="bar-top"><span class="t">${catTag(r)}</span>
+            <span class="n">${r.count} · ${pct}%</span></div><div class="bar"><i style="width:${pct}%"></i></div>${people}</div>`;
+        })
+        .join('')}</div>`;
   }
 
   async function loadStats() {
@@ -185,8 +212,8 @@
                     .map((n) => `<span>${esc(n)}</span>`)
                     .join('')}</div></details>`
                 : '';
-              return `<div class="bar-row${o.is_correct ? ' correct' : ''}">
-                <div class="bar-top"><span class="t">${LETTERS[i] || i + 1}. ${esc(o.text)}${o.is_correct ? '<span class="tag-ok">✓ To\'g\'ri</span>' : ''}</span>
+              return `<div class="bar-row${o.is_correct ? ' correct' : ''}" ${o.category ? `style="--c:${esc(o.category.color)}"` : ''}>
+                <div class="bar-top"><span class="t">${LETTERS[i] || i + 1}. ${esc(o.text)}${catTag(o.category)}${o.is_correct ? '<span class="tag-ok">✓ To\'g\'ri</span>' : ''}</span>
                 <span class="n">${o.count} · ${pct}%</span></div>
                 <div class="bar"><i style="width:${pct}%"></i></div>${people}</div>`;
             })
@@ -195,10 +222,13 @@
           return `<div class="sq">
             <div class="sq-head"><div class="sq-num">${q.number}</div><div>
               <div class="sq-title">${esc(q.text)}</div>
-              <div class="sq-meta">Javob berdi: ${q.answered} · To'g'ri: <b>${q.correct}</b> (${cp}%)${q.multiple ? ' · bir nechta javobli' : ''}</div>
+              <div class="sq-meta">${q.kind === 'main' ? '<span class="tag-main">Asosiy savol</span> ' : ''}Javob berdi: ${q.answered}${
+                q.has_correct ? ` · To'g'ri: <b>${q.correct}</b> (${cp}%)` : ''
+              }${q.multiple ? ' · bir nechta javobli' : ''}</div>
             </div></div>${rows}</div>`;
         })
         .join('');
+      $('stat-questions').insertAdjacentHTML('afterbegin', resultsHtml(s.results, t.completed));
     }
 
     const key = s.recent.length ? s.recent[0].name + s.recent[0].at + s.recent[0].question : '';
@@ -207,8 +237,8 @@
     $('feed').innerHTML = s.recent.length
       ? s.recent
           .map(
-            (r, i) => `<li class="${r.correct ? 'ok' : 'bad'}${isNew && i === 0 ? ' new' : ''}">
-              <span class="who">${esc(r.name)}</span> — ${r.question}-savol: <b>${esc(r.answer)}</b> ${r.correct ? '✅' : '❌'}
+            (r, i) => `<li class="${r.correct === null ? '' : r.correct ? 'ok' : 'bad'}${isNew && i === 0 ? ' new' : ''}">
+              <span class="who">${esc(r.name)}</span> — ${r.question}-savol: <b>${esc(r.answer)}</b> ${r.correct === null ? '' : r.correct ? '✅' : '❌'}
               <div class="when">${esc(fmtTime(r.at))}</div></li>`
           )
           .join('')
@@ -218,7 +248,9 @@
   // ---------- Savollar ----------
   async function loadQuestions() {
     let d;
-    try { d = await api('/api/admin/questions'); } catch (e) { return; }
+    try {
+      [d] = await Promise.all([api('/api/admin/questions'), fetchCategories()]);
+    } catch (e) { return; }
     questions = d.questions;
     maxVideoMb = d.max_video_mb;
     $('q-count').textContent = '(' + questions.length + ')';
@@ -227,30 +259,38 @@
       list.innerHTML = '<div class="sq"><p class="muted">Hali savol yo\'q. "+ Yangi savol" tugmasini bosing.</p></div>';
       return;
     }
+    const firstNormal = questions.findIndex((x) => x.kind !== 'main');
+    const catById = new Map(categories.map((c) => [c.id, c]));
     list.innerHTML = questions
       .map((q, i) => {
-        const video = q.videos.length ? '🎬 ' + q.videos.length + ' ta video' : '⚠️ Video biriktirilmagan';
-        return `<div class="qi" data-id="${q.id}">
+        const main = q.kind === 'main';
+        const video = q.videos.length
+          ? '🎬 ' + q.videos.length + ' ta video: ' + q.videos.map((v, k) => esc(v.name || k + 1 + '-video')).join(', ')
+          : main ? '' : '⚠️ Video biriktirilmagan';
+        return `<div class="qi${main ? ' qi-main' : ''}" data-id="${q.id}">
           <div class="qi-order">
-            <button class="icon-btn" data-act="up" ${i === 0 ? 'disabled' : ''} title="Yuqoriga">↑</button>
+            ${main ? '' : `<button class="icon-btn" data-act="up" ${i === firstNormal ? 'disabled' : ''} title="Yuqoriga">↑</button>`}
             <span class="num">${i + 1}</span>
-            <button class="icon-btn" data-act="down" ${i === questions.length - 1 ? 'disabled' : ''} title="Pastga">↓</button>
+            ${main ? '' : `<button class="icon-btn" data-act="down" ${i === questions.length - 1 ? 'disabled' : ''} title="Pastga">↓</button>`}
           </div>
           <div class="qi-body">
+            ${main ? '<span class="tag-main">⭐ Asosiy savol — variantlari "Toifalar" bo\'limidan olinadi</span>' : ''}
             <div class="qi-text">${esc(q.text)}</div>
-            <div class="qi-video">${video}</div>
+            ${video ? `<div class="qi-video">${video}</div>` : ''}
             <div class="qi-opts">${q.options
               .map(
                 (o, j) =>
                   `<span class="${o.is_correct ? 'ok' : ''}">${LETTERS[j] || j + 1}. ${esc(o.text)}${o.video ? ' 🎬' : ''}${
                     o.is_correct ? ' ✓' : ''
-                  }</span>`
+                  }${!main && o.category_id ? catTag(catById.get(o.category_id)) : ''}</span>`
               )
               .join('')}</div>
           </div>
           <div class="qi-actions">
             <button class="btn btn-ghost btn-sm" data-act="edit">✎ Tahrirlash</button>
-            <button class="btn btn-danger btn-sm" data-act="del">🗑 O'chirish</button>
+            ${main
+              ? '<button class="btn btn-ghost btn-sm" data-act="cats">🏷 Toifalar</button>'
+              : '<button class="btn btn-danger btn-sm" data-act="del">🗑 O\'chirish</button>'}
           </div>
         </div>`;
       })
@@ -264,6 +304,7 @@
     const idx = questions.findIndex((q) => q.id === id);
     const act = b.dataset.act;
     if (act === 'edit') return openEditor(questions[idx]);
+    if (act === 'cats') return switchTab('categories');
     if (act === 'del') {
       if (!confirm('Savol, uning videolari va unga berilgan barcha javoblar o\'chiriladi. Davom etasizmi?')) return;
       try {
@@ -276,7 +317,7 @@
     if (act === 'up' || act === 'down') {
       const ids = questions.map((q) => q.id);
       const j = act === 'up' ? idx - 1 : idx + 1;
-      if (j < 0 || j >= ids.length) return;
+      if (j < 0 || j >= ids.length || questions[j].kind === 'main') return;
       [ids[idx], ids[j]] = [ids[j], ids[idx]];
       try {
         await api('/api/admin/questions/reorder', { method: 'POST', body: { ids } });
@@ -335,9 +376,11 @@
         if (v.uploading) {
           body = `<div class="ved-name">${esc(v.name)}</div><div class="upload-progress"><i style="width:${v.progress || 0}%"></i></div><small class="muted">Yuklanmoqda... ${v.progress || 0}%</small>`;
         } else if (v.file) {
-          body = `${v.name ? `<div class="ved-name">📄 ${esc(v.name)}</div>` : ''}<video src="${esc(v.src)}" controls preload="metadata" playsinline></video>`;
+          body = `<input class="ved-title" data-i="${i}" maxlength="200" placeholder="Video nomi (tepada ko'rinadi)" value="${esc(v.name || '')}" />
+            <video src="${esc(v.src)}" controls preload="metadata" playsinline></video>`;
         } else {
-          body = `<div class="ved-url">🔗 <a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.url)}</a></div>`;
+          body = `<input class="ved-title" data-i="${i}" maxlength="200" placeholder="Video nomi (tepada ko'rinadi)" value="${esc(v.name || '')}" />
+            <div class="ved-url">🔗 <a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.url)}</a></div>`;
         }
         return `<div class="ved" data-i="${i}">
           <span class="vnum">${i + 1}-video</span>
@@ -372,7 +415,8 @@
           item.uploading = false;
           item.file = r.file;
           item.src = r.src;
-          item.name = r.name || item.name;
+          item.name = (r.name || item.name || '').replace(/\.[a-z0-9]{2,4}$/i, '');
+          renderEdVideos();
           document.querySelectorAll('#opt-rows .opt-row').forEach(paintOptionVideo);
         })
         .catch((err) => {
@@ -391,9 +435,17 @@
   function optionRow(o) {
     return `<div class="opt-row" data-video="${o && o.video_file ? esc(o.video_file) : ''}" data-src="${o && o.video ? esc(o.video) : ''}" data-name="${o && o.video_name ? esc(o.video_name) : ''}">
       <span class="ltr"></span>
-      <label class="ok" title="To'g'ri javob"><input type="checkbox" class="o-ok" ${o && o.is_correct ? 'checked' : ''} /> <span>to'g'ri</span></label>
+      <label class="ok" title="To'g'ri javob (ixtiyoriy)"><input type="checkbox" class="o-ok" ${o && o.is_correct ? 'checked' : ''} /> <span>to'g'ri</span></label>
       <div class="o-main">
-        <input class="o-text" maxlength="500" placeholder="Variant matni" value="${o ? esc(o.text) : ''}" data-id="${o && o.id ? o.id : ''}" />
+        <div class="o-line">
+          <input class="o-text" maxlength="500" placeholder="Variant matni" value="${o ? esc(o.text) : ''}" data-id="${o && o.id ? o.id : ''}" />
+          <select class="o-cat" title="Variant qaysi toifaga tegishli">
+            <option value="">— toifasiz —</option>
+            ${categories
+              .map((c) => `<option value="${c.id}" ${o && o.category_id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`)
+              .join('')}
+          </select>
+        </div>
         <div class="o-vstate"></div>
       </div>
       <button type="button" class="icon-btn o-vid" title="Variantga video biriktirish">🎬</button>
@@ -428,11 +480,24 @@
     editorOpen = true;
     pendingUploads = 0;
     edVideos = q
-      ? q.videos.map((v) => (v.type === 'file' ? { file: v.file, src: v.src, name: v.name } : { url: v.src }))
+      ? q.videos.map((v) => (v.type === 'file' ? { file: v.file, src: v.src, name: v.name } : { url: v.src, name: v.name }))
       : [];
-    const opts = q ? q.options : [null, null, null, null];
+    const isMain = !!(q && q.kind === 'main');
+    const opts = q ? q.options : categories.length ? categories.map(() => null) : [null, null, null, null];
+    const optionsBlock = isMain
+      ? `<div class="field" style="margin-top:14px"><span>Variantlar</span></div>
+         <div class="main-cats">${categories.map((c) => catTag(c)).join('')}</div>
+         <p class="muted small">Asosiy savolning variantlari — xodim toifalari. Ularni nomini va natija matnini
+           <b>🏷 Toifalar</b> bo'limida tahrirlaysiz.</p>`
+      : `<div class="field" style="margin-top:14px"><span>Variantlar — har birini toifaga biriktiring, 🎬 bilan video biriktiring</span></div>
+        <div class="opt-rows" id="opt-rows">${opts.map(optionRow).join('')}</div>
+        <div class="ed-video-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="add-opt">+ Variant qo'shish</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="opts-from-videos">🎬 Har bir videoga variant yaratish</button>
+        </div>
+        <p class="muted small">Toifa — natija hisobi uchun (masalan, 1-video → Lider). "To'g'ri" belgisi ixtiyoriy.</p>`;
     openModal(`
-      <h3>${q ? 'Savolni tahrirlash' : 'Yangi savol'}</h3>
+      <h3>${isMain ? 'Asosiy savolni tahrirlash' : q ? 'Savolni tahrirlash' : 'Yangi savol'}</h3>
       <form id="q-form">
         <label class="field"><span>Savol matni</span>
           <textarea id="q-text" maxlength="1000" required placeholder="Savolni yozing...">${q ? esc(q.text) : ''}</textarea></label>
@@ -449,10 +514,7 @@
         </div>
         <p class="muted small">Bir vaqtda bir nechta video tanlash mumkin (maks. ${maxVideoMb} MB har biri).</p>
 
-        <div class="field" style="margin-top:14px"><span>Variantlar — to'g'ri javob(lar)ni belgilang, 🎬 bilan variantga video biriktiring</span></div>
-        <div class="opt-rows" id="opt-rows">${opts.map(optionRow).join('')}</div>
-        <button type="button" class="btn btn-ghost btn-sm" id="add-opt">+ Variant qo'shish</button>
-        <p class="muted small">Bir nechta to'g'ri javob belgilansa, ishtirokchi bir nechta variantni tanlay oladi.</p>
+        ${optionsBlock}
 
         <p class="error" id="q-error"></p>
         <div class="modal-actions">
@@ -498,6 +560,46 @@
         [edVideos[i], edVideos[j]] = [edVideos[j], edVideos[i]];
       }
       renderEdVideos();
+    });
+
+    // Video nomini tahrirlash
+    $('ed-videos').addEventListener('input', (e) => {
+      const inp = e.target.closest('.ved-title');
+      if (!inp) return;
+      const v = edVideos[Number(inp.dataset.i)];
+      if (v) v.name = inp.value;
+      document.querySelectorAll('#opt-rows .opt-row').forEach((r) => {
+        if (v && v.file && r.dataset.video === v.file) r.dataset.name = inp.value;
+      });
+    });
+
+    if (!isMain) {
+    // Har bir yuklangan videoga alohida variant (video biriktirilgan holda)
+    $('opts-from-videos').addEventListener('click', () => {
+      const ready = edVideos.filter((v) => v.file && !v.uploading);
+      if (!ready.length) return toast('Avval tepada videolarni yuklang', true);
+      const rows = () => [...document.querySelectorAll('#opt-rows .opt-row')];
+      let added = 0;
+      ready.forEach((v, k) => {
+        if (rows().some((r) => r.dataset.video === v.file)) return;
+        let row = rows().find((r) => !r.dataset.video && !r.querySelector('.o-text').value.trim());
+        if (!row) {
+          $('opt-rows').insertAdjacentHTML('beforeend', optionRow(null));
+          row = rows()[rows().length - 1];
+        }
+        row.dataset.video = v.file;
+        row.dataset.src = v.src;
+        row.dataset.name = v.name || '';
+        row.querySelector('.o-text').value = v.name || edVideos.indexOf(v) + 1 + '-video';
+        added++;
+      });
+      // bo'sh qolgan ortiqcha qatorlarni olib tashlash (kamida 2 ta qoladi)
+      rows()
+        .filter((r) => !r.dataset.video && !r.querySelector('.o-text').value.trim())
+        .forEach((r) => { if (rows().length > 2) r.remove(); });
+      relabel();
+      rows().forEach(paintOptionVideo);
+      toast(added ? added + ' ta variant yaratildi. Endi har biriga toifa tanlang.' : 'Barcha videolar allaqachon variantlarga biriktirilgan');
     });
 
     $('add-opt').addEventListener('click', () => {
@@ -605,6 +707,7 @@
       });
       input.click();
     }
+    } // !isMain
 
     $('q-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -623,14 +726,15 @@
         id: r.querySelector('.o-text').dataset.id || null,
         text: r.querySelector('.o-text').value.trim(),
         is_correct: r.querySelector('.o-ok').checked,
+        category_id: Number(r.querySelector('.o-cat').value) || null,
         video: r.dataset.video || null,
         video_name: r.dataset.name || null,
       }))
       .filter((o) => o.text);
     if (!text) return (err.textContent = 'Savol matnini kiriting.');
-    if (options.length < 2) return (err.textContent = 'Kamida 2 ta variant kiriting.');
-    if (!options.some((o) => o.is_correct)) return (err.textContent = 'Kamida bitta to\'g\'ri javobni belgilang.');
-    const videos = edVideos.map((v) => (v.file ? { file: v.file, name: v.name || null } : { url: v.url }));
+    const isMain = !!(q && q.kind === 'main');
+    if (!isMain && options.length < 2) return (err.textContent = 'Kamida 2 ta variant kiriting.');
+    const videos = edVideos.map((v) => (v.file ? { file: v.file, name: v.name || null } : { url: v.url, name: v.name || null }));
 
     const save = $('q-save');
     save.disabled = true;
@@ -681,7 +785,7 @@
         return `<tr data-id="${p.id}">
           <td class="c-star"><button class="star-btn${p.starred ? ' on' : ''}" data-star title="${p.starred ? 'Yulduzchani olib tashlash' : 'Yulduzcha qo\'yish'}">⭐</button></td>
           <td>${p.id}</td>
-          <td><b>${esc(p.full_name)}</b>${p.won_at ? '<span class="badge won">🎁 G\'olib</span>' : ''}</td>
+          <td><b>${esc(p.full_name)}</b>${p.won_at ? '<span class="badge won">🎁 G\'olib</span>' : ''}${p.result ? catTag(p.result) : ''}</td>
           <td><div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span>${p.answered}/${p.total}</span></div></td>
           <td>${p.correct}</td>
           <td>${p.completed ? '<span class="badge done">Yakunladi</span>' : `<span class="badge prog">${p.answered} ta javob</span>`}</td>
@@ -712,20 +816,33 @@
 
   async function openParticipant(id) {
     let d;
-    try { d = await api('/api/admin/participants/' + id); } catch (e) { return toast(e.message, true); }
+    try {
+      [d] = await Promise.all([api('/api/admin/participants/' + id), fetchCategories()]);
+    } catch (e) { return toast(e.message, true); }
     const p = d.participant;
+    const r = d.result;
+    const resBox = r
+      ? `<div class="pd-result" style="--c:${esc(r.category.color)}">
+          <div class="muted small">Natija${p.completed ? '' : ' (hozircha)'}${r.self ? ' · o\'zini ko\'rgan toifa: <b>' + esc(r.self.name) + '</b>' : ''}</div>
+          <div class="pd-res-name">${esc(r.category.name)}</div>
+          <div class="pd-res-counts">${r.counts.map((c) => `${catTag(c)} <b>${c.count}</b>`).join(' &nbsp; ')}</div>
+        </div>`
+      : '';
     const qs = d.questions
       .map((q) => {
-        const cls = !q.answered ? '' : q.correct ? 'ok' : 'bad';
+        const cls = !q.answered ? '' : !q.has_correct ? 'ok' : q.correct ? 'ok' : 'bad';
         const opts = q.options
           .map((o, i) => {
             const c = [o.chosen ? 'chosen' : '', o.is_correct ? 'correct' : ''].join(' ');
-            const note = o.chosen && o.is_correct ? '✅ tanladi' : o.chosen ? '❌ tanladi' : o.is_correct ? '✓ to\'g\'ri javob' : '';
-            return `<div class="${c}">${LETTERS[i] || i + 1}. ${esc(o.text)}${note ? `<small>${note}</small>` : ''}</div>`;
+            const note = !q.has_correct
+              ? o.chosen ? '✔ tanladi' : ''
+              : o.chosen && o.is_correct ? '✅ tanladi' : o.chosen ? '❌ tanladi' : o.is_correct ? '✓ to\'g\'ri javob' : '';
+            const cat = o.category_id ? categories.find((x) => x.id === o.category_id) : null;
+            return `<div class="${c}">${LETTERS[i] || i + 1}. ${esc(o.text)}${catTag(cat)}${note ? `<small>${note}</small>` : ''}</div>`;
           })
           .join('');
         return `<div class="pd-q ${cls}"><div class="qt">${q.number}. ${esc(q.text)} ${
-          !q.answered ? '<span class="badge prog">Javob berilmagan</span>' : q.correct ? '✅' : '❌'
+          !q.answered ? '<span class="badge prog">Javob berilmagan</span>' : !q.has_correct ? '' : q.correct ? '✅' : '❌'
         }</div><div class="pd-opts">${opts}</div></div>`;
       })
       .join('');
@@ -737,6 +854,7 @@
         </div>
         <button class="btn ${p.starred ? 'btn-primary' : 'btn-ghost'} btn-sm" id="pd-star">${p.starred ? '⭐ Yulduzchali' : '☆ Yulduzcha qo\'yish'}</button>
       </div>
+      ${resBox}
       ${qs || '<p class="muted">Savollar yo\'q</p>'}
       <div class="modal-actions">
         ${p.won_at ? '<button class="btn btn-ghost btn-sm" id="pd-unwin">↩ G\'oliblikni bekor qilish</button>' : ''}
@@ -965,6 +1083,116 @@
         loadQr();
       } catch (err) { toast(err.message, true); }
     }
+  });
+
+  // ---------- Toifalar ----------
+  async function fetchCategories() {
+    const d = await api('/api/admin/categories');
+    categories = d.categories;
+    return categories;
+  }
+
+  function catDirty() {
+    return !!document.querySelector('#cat-list .cat-card.dirty');
+  }
+
+  async function loadCategories() {
+    try { await fetchCategories(); } catch (e) { return; }
+    $('cat-list').innerHTML = categories
+      .map(
+        (c, i) => `<div class="cat-card" data-id="${c.id}" style="--c:${esc(c.color)}">
+          <div class="cat-head">
+            <span class="cat-dot"></span>
+            <input class="cat-name" maxlength="80" value="${esc(c.name)}" placeholder="Toifa nomi" />
+            <button class="icon-btn" data-cact="up" ${i === 0 ? 'disabled' : ''} title="Yuqoriga">↑</button>
+            <button class="icon-btn" data-cact="down" ${i === categories.length - 1 ? 'disabled' : ''} title="Pastga">↓</button>
+          </div>
+          <label class="field"><span>Natija matni — shu toifaga chiqqan xodim ko'radi</span>
+            <textarea class="cat-text" maxlength="3000" rows="4" placeholder="Masalan: Sizda yetakchilik qobiliyati bor...">${esc(c.result_text)}</textarea></label>
+          <div class="cat-actions">
+            <button class="btn btn-danger btn-sm" data-cact="del">🗑 O'chirish</button>
+            <button class="btn btn-primary btn-sm" data-cact="save">Saqlash</button>
+          </div>
+        </div>`
+      )
+      .join('');
+  }
+
+  $('cat-list').addEventListener('input', (e) => {
+    const card = e.target.closest('.cat-card');
+    if (card) card.classList.add('dirty');
+  });
+
+  $('cat-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-cact]');
+    if (!b) return;
+    const card = b.closest('.cat-card');
+    const id = Number(card.dataset.id);
+    const act = b.dataset.cact;
+    try {
+      if (act === 'save') {
+        await api('/api/admin/categories/' + id, {
+          method: 'PUT',
+          body: { name: card.querySelector('.cat-name').value, result_text: card.querySelector('.cat-text').value },
+        });
+        card.classList.remove('dirty');
+        toast('Toifa saqlandi ✓');
+      } else if (act === 'del') {
+        if (!confirm('Toifa o\'chirilsinmi? Unga biriktirilgan variantlar toifasiz qoladi.')) return;
+        await api('/api/admin/categories/' + id, { method: 'DELETE' });
+        toast('Toifa o\'chirildi');
+      } else {
+        const ids = categories.map((c) => c.id);
+        const i = ids.indexOf(id);
+        const j = act === 'up' ? i - 1 : i + 1;
+        if (j < 0 || j >= ids.length) return;
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+        await api('/api/admin/categories/reorder', { method: 'POST', body: { ids } });
+      }
+      loadCategories();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $('add-category').addEventListener('click', async () => {
+    try {
+      await api('/api/admin/categories', { method: 'POST', body: { name: 'Yangi toifa', result_text: '' } });
+      await loadCategories();
+      const last = [...document.querySelectorAll('#cat-list .cat-name')].pop();
+      if (last) { last.focus(); last.select(); }
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // ---------- Tablo boshqaruvi ----------
+  async function loadTablo() {
+    let d;
+    try { d = await api('/api/admin/display'); } catch (e) { return; }
+    const cur = d.display;
+    const isCur = (mode, qid) => cur.mode === mode && (mode !== 'question' || cur.question_id === qid);
+    const btn = (mode, qid, title, sub) => `<button class="tb-item${isCur(mode, qid) ? ' on' : ''}" data-mode="${mode}" ${
+      qid ? `data-qid="${qid}"` : ''
+    }><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}${isCur(mode, qid) ? '<i>📺 Hozir tabloda</i>' : ''}</button>`;
+    const st = d.stats;
+    $('tablo-modes').innerHTML =
+      btn('overview', null, '📊 Umumiy statistika', `Barcha savollar · ${st.totals.participants} ishtirokchi`) +
+      btn('results', null, '🏆 Natijalar (toifalar)', `${st.totals.completed} kishi yakunlagan`) +
+      btn('qr', null, '📱 QR kod', 'Xodimlar skaner qilib kirishi uchun');
+    $('tablo-questions').innerHTML = st.questions.length
+      ? st.questions
+          .map((q) => btn('question', q.id, `${q.number}-savol${q.kind === 'main' ? ' ⭐' : ''}`, esc(q.text) + ` · ${q.answered} javob`))
+          .join('')
+      : '<p class="muted">Savollar yo\'q</p>';
+  }
+
+  document.querySelector('#tab-tablo').addEventListener('click', async (e) => {
+    const b = e.target.closest('.tb-item');
+    if (!b) return;
+    try {
+      await api('/api/admin/display', {
+        method: 'POST',
+        body: { mode: b.dataset.mode, question_id: b.dataset.qid ? Number(b.dataset.qid) : null },
+      });
+      loadTablo();
+    } catch (err) { toast(err.message, true); }
   });
 
   boot();

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Tablo — Uyda</title>
+  <link rel="icon" href="/img/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/tablo.css?v={{V}}" />
+</head>
+<body>
+  <section id="login" class="tb-login" hidden>
+    <form id="login-form" class="tb-login-box">
+      <img src="/img/logo.png" alt="Uyda" />
+      <h1>Tablo</h1>
+      <p>Admin login va parol bilan kiring</p>
+      <input id="lg-user" placeholder="Login" autocomplete="username" required />
+      <input id="lg-pass" type="password" placeholder="Parol" autocomplete="current-password" required />
+      <p class="err" id="lg-error"></p>
+      <button type="submit">Kirish</button>
+    </form>
+  </section>
+
+  <main id="screen" class="screen" hidden>
+    <header class="tb-top">
+      <img src="/img/logo.png" alt="Uyda" class="logo" />
+      <div class="tb-title" id="tb-title">Uyda jamoasi ⭐</div>
+      <div class="tb-nums" id="tb-nums"></div>
+      <span class="live" id="live"><i></i></span>
+    </header>
+    <div id="view" class="view"></div>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/tablo.js?v={{V}}"></script>
+</body>
+</html>

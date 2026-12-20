@@ -145,44 +145,77 @@
     return { el: box, video };
   }
 
-  // Savol videolari: bir nechta bo'lsa — "1-video", "2-video" tablari
-  function renderMedia(q) {
+  // Savol videolari — karusel: tepada video nomi, ‹ › tugmalari, surish (swipe), nuqtalar
+  let carousel = null;
+  function renderCarousel(q) {
     const box = $('q-videos');
     box.innerHTML = '';
     const vids = q.videos || [];
-    if (!vids.length) return;
-
-    let tabs = null;
-    const holder = document.createElement('div');
-    const show = (i) => {
-      holder.innerHTML = '';
-      const label = vids.length > 1 ? i + 1 + '-video' : '';
-      const p = buildPlayer(vids[i], label);
-      holder.appendChild(p.el);
-      if (tabs) {
-        tabs.querySelectorAll('button').forEach((b, j) => b.classList.toggle('active', j === i));
-        if (p.video) {
-          p.video.addEventListener('ended', () => {
-            tabs.children[i].classList.add('seen');
-            if (i + 1 < vids.length) show(i + 1);
-          });
-        }
+    if (!vids.length) return null;
+    const multi = vids.length > 1;
+    const root = document.createElement('div');
+    root.className = 'carousel';
+    root.innerHTML = `
+      <div class="car-head">
+        <button type="button" class="car-nav prev" aria-label="Oldingi video" ${multi ? '' : 'hidden'}>‹</button>
+        <div class="car-title"><small class="car-count"></small><b class="car-name"></b></div>
+        <button type="button" class="car-nav next" aria-label="Keyingi video" ${multi ? '' : 'hidden'}>›</button>
+      </div>
+      <div class="car-viewport"><div class="car-track"></div></div>
+      <div class="car-dots" ${multi ? '' : 'hidden'}></div>`;
+    const track = root.querySelector('.car-track');
+    const dots = root.querySelector('.car-dots');
+    const names = vids.map((v, i) => v.name || i + 1 + '-video');
+    const players = vids.map((v, i) => {
+      const slide = document.createElement('div');
+      slide.className = 'car-slide';
+      const p = buildPlayer(v, '');
+      slide.appendChild(p.el);
+      track.appendChild(slide);
+      const d = document.createElement('button');
+      d.type = 'button';
+      d.setAttribute('aria-label', names[i]);
+      d.addEventListener('click', () => go(i));
+      dots.appendChild(d);
+      return p;
+    });
+    let cur = 0;
+    function go(i, autoplay) {
+      cur = (i + vids.length) % vids.length;
+      track.style.transform = 'translateX(' + -cur * 100 + '%)';
+      root.querySelector('.car-name').textContent = names[cur];
+      root.querySelector('.car-count').textContent = multi ? cur + 1 + '/' + vids.length : '🎬';
+      [...dots.children].forEach((d, j) => d.classList.toggle('on', j === cur));
+      players.forEach((p, j) => { if (j !== cur && p.video && !p.video.paused) p.video.pause(); });
+      if (autoplay && players[cur].video) {
+        const pr = players[cur].video.play();
+        if (pr && pr.then) pr.then(() => { const c = players[cur].el.querySelector('.play-cover'); if (c) c.remove(); }).catch(() => {});
       }
-    };
-    if (vids.length > 1) {
-      tabs = document.createElement('div');
-      tabs.className = 'vtabs';
-      vids.forEach((v, i) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = '🎬 ' + (i + 1) + '-video';
-        b.addEventListener('click', () => show(i));
-        tabs.appendChild(b);
-      });
-      box.appendChild(tabs);
     }
-    box.appendChild(holder);
-    show(0);
+    players.forEach((p, i) => {
+      if (!p.video) return;
+      p.video.addEventListener('ended', () => {
+        dots.children[i].classList.add('seen');
+        if (i + 1 < vids.length) go(i + 1, true);
+        else $('q-text').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+    root.querySelector('.prev').addEventListener('click', () => go(cur - 1));
+    root.querySelector('.next').addEventListener('click', () => go(cur + 1));
+    // Surish (swipe)
+    let sx = null, sy = 0;
+    const vp = root.querySelector('.car-viewport');
+    vp.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    vp.addEventListener('touchend', (e) => {
+      if (sx === null || !multi) return;
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      sx = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go(cur + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+    box.appendChild(root);
+    go(0);
+    return { go, srcs: vids.map((v) => v.src), root };
   }
 
   // 1-bosqich: savolning barcha videolari ketma-ket, so'ng "Savolga o'tish"
@@ -260,7 +293,7 @@
     const q = state.questions[state.idx];
     const box = $('q-videos');
     if (box.hidden) {
-      renderMedia(q);
+      carousel = renderCarousel(q);
       box.hidden = false;
       $('replay-btn').textContent = '✕ Videolarni yopish';
     } else {
@@ -304,7 +337,13 @@
     $('q-hint').hidden = !q.multiple;
     $('quiz-error').textContent = '';
     const hasVideos = (q.videos || []).length > 0;
-    setStage(hasVideos && !state.answers[q.id] && !state.seen[q.id] ? 'videos' : 'question', q);
+    $('video-stage').hidden = true;
+    $('video-list').innerHTML = '';
+    $('q-body').hidden = false;
+    $('next-btn').hidden = false;
+    $('replay-btn').hidden = true;
+    $('q-videos').hidden = !hasVideos;
+    carousel = hasVideos ? renderCarousel(q) : null;
 
     const wrap = $('options');
     wrap.innerHTML = '';
@@ -332,9 +371,15 @@
         const vb = document.createElement('button');
         vb.type = 'button';
         vb.className = 'ovideo';
-        vb.innerHTML = '<span aria-hidden="true">▶</span><small>Video</small>';
+        const k = carousel ? carousel.srcs.indexOf(o.video) : -1;
+        vb.innerHTML = '<span aria-hidden="true">▶</span><small>' + (k > -1 ? k + 1 + '-video' : 'Video') + '</small>';
         vb.setAttribute('aria-label', (LETTERS[i] || i + 1) + ' variant videosini ko\'rish');
-        vb.addEventListener('click', () => openVideoModal(o.video, (LETTERS[i] || i + 1) + '. ' + o.text));
+        vb.addEventListener('click', () => {
+          if (k > -1 && carousel) {
+            carousel.go(k, true);
+            carousel.root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          } else openVideoModal(o.video, (LETTERS[i] || i + 1) + '. ' + o.text);
+        });
         line.appendChild(vb);
       }
       wrap.appendChild(line);
@@ -434,6 +479,13 @@
   function showDone() {
     const p = state.participant;
     $('done-name').textContent = p ? p.first_name : '';
+    const r = p && p.result;
+    $('done-result').hidden = !r;
+    if (r) {
+      $('done-result').style.setProperty('--c', r.color);
+      $('res-name').textContent = r.name;
+      $('res-text').textContent = r.text || '';
+    }
     $('q-videos').innerHTML = '';
     $('video-list').innerHTML = '';
     show('view-done');
