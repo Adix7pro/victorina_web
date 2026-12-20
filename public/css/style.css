@@ -223,6 +223,21 @@ img { max-width: 100%; display: block; }
 .vtabs button.seen { border-color: #ff9a66; }
 .vtabs button.active { background: var(--brand); border-color: var(--brand); color: #fff; }
 
+.video-stage { display: grid; gap: 14px; margin-top: 4px; }
+.stage-title { text-align: center; font-weight: 800; color: #2b2240; margin: 0; font-size: clamp(15px, 3.4vw, 18px); }
+.video-list { display: grid; gap: 16px; }
+.video-item { display: grid; gap: 6px; }
+.video-label { font-weight: 800; font-size: 14px; color: var(--brand-dark); }
+.video-item.seen .video-label::after { content: '  ✓ ko\'rildi'; color: var(--ok); font-weight: 700; }
+#to-question { justify-self: center; max-width: 420px; }
+#to-question.pulse { animation: pulse 1.6s ease-in-out infinite; }
+.replay-btn {
+  display: block; margin: 0 auto 10px; appearance: none; border: 1.5px dashed #ffb48d; background: var(--brand-softer);
+  color: var(--brand-dark); font: inherit; font-weight: 700; font-size: 14px; padding: 9px 16px; border-radius: 999px; cursor: pointer;
+}
+.replay-btn:hover { background: var(--brand-soft); }
+.q-videos { margin-bottom: 4px; }
+
 .option-line { display: flex; gap: 8px; align-items: stretch; }
 .option-line .option { flex: 1; min-width: 0; }
 .ovideo {

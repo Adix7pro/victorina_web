@@ -84,12 +84,23 @@
 
       <p class="q-counter" id="q-counter">Savol 1/1</p>
 
-      <div class="q-videos" id="q-videos"></div>
+      <!-- 1-bosqich: savolning videolari -->
+      <div class="video-stage" id="video-stage" hidden>
+        <p class="stage-title" id="stage-title"></p>
+        <div class="video-list" id="video-list"></div>
+        <button type="button" class="btn btn-primary btn-lg" id="to-question">Savolga o'tish →</button>
+      </div>
+
+      <!-- 2-bosqich: savol va variantlar -->
+      <div id="q-body">
+      <button type="button" class="replay-btn" id="replay-btn" hidden>🎬 Videolarni qayta ko'rish</button>
+      <div class="q-videos" id="q-videos" hidden></div>
 
       <h2 class="q-text" id="q-text"></h2>
       <p class="q-hint" id="q-hint" hidden>Bir nechta to'g'ri javob bo'lishi mumkin — barchasini belgilang</p>
 
       <div class="options" id="options" role="group"></div>
+      </div>
 
       <p class="form-error" id="quiz-error" role="alert"></p>
 

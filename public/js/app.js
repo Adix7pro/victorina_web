@@ -12,7 +12,7 @@
   };
 
   let token = store.get();
-  let state = { questions: [], answers: {}, idx: 0, participant: null, selection: [] };
+  let state = { questions: [], answers: {}, idx: 0, participant: null, selection: [], seen: {} };
 
   async function api(path, opts) {
     opts = opts || {};
@@ -185,6 +185,91 @@
     show(0);
   }
 
+  // 1-bosqich: savolning barcha videolari ketma-ket, so'ng "Savolga o'tish"
+  function renderVideoList(q) {
+    const list = $('video-list');
+    list.innerHTML = '';
+    const vids = q.videos || [];
+    $('stage-title').textContent =
+      vids.length > 1 ? 'Avval ' + vids.length + ' ta videoni ko\'ring, so\'ng savolga o\'ting' : 'Avval videoni ko\'ring, so\'ng savolga o\'ting';
+    const players = vids.map((v, i) => {
+      const item = document.createElement('div');
+      item.className = 'video-item';
+      if (vids.length > 1) {
+        const h = document.createElement('div');
+        h.className = 'video-label';
+        h.textContent = '🎬 ' + (i + 1) + '-video';
+        item.appendChild(h);
+      }
+      const p = buildPlayer(v, vids.length > 1 ? i + 1 + '-video' : '');
+      item.appendChild(p.el);
+      list.appendChild(item);
+      return { item, ...p };
+    });
+    players.forEach((p, i) => {
+      if (!p.video) return;
+      // Bir vaqtda faqat bitta video o'ynasin
+      p.video.addEventListener('play', () => {
+        players.forEach((o) => { if (o !== p && o.video && !o.video.paused) o.video.pause(); });
+      });
+      // Tugagach — keyingi videoga yoki "Savolga o'tish" tugmasiga
+      p.video.addEventListener('ended', () => {
+        p.item.classList.add('seen');
+        const next = players[i + 1];
+        if (next) {
+          next.item.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (next.video) {
+            const c = next.el.querySelector('.play-cover');
+            const pr = next.video.play();
+            if (pr && pr.then) pr.then(() => c && c.remove()).catch(() => {});
+          }
+        } else {
+          $('to-question').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          $('to-question').classList.add('pulse');
+        }
+      });
+    });
+  }
+
+  function setStage(stage, q) {
+    const videoStage = stage === 'videos';
+    $('video-stage').hidden = !videoStage;
+    $('q-body').hidden = videoStage;
+    $('next-btn').hidden = videoStage;
+    $('to-question').classList.remove('pulse');
+    $('q-videos').innerHTML = '';
+    $('video-list').innerHTML = '';
+    $('q-videos').hidden = true;
+    $('replay-btn').textContent = '🎬 Videolarni qayta ko\'rish';
+    if (videoStage) {
+      renderVideoList(q);
+    } else {
+      $('video-list').innerHTML = '';
+      $('replay-btn').hidden = !(q.videos || []).length;
+    }
+  }
+
+  $('to-question').addEventListener('click', () => {
+    const q = state.questions[state.idx];
+    state.seen[q.id] = true;
+    setStage('question', q);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  $('replay-btn').addEventListener('click', () => {
+    const q = state.questions[state.idx];
+    const box = $('q-videos');
+    if (box.hidden) {
+      renderMedia(q);
+      box.hidden = false;
+      $('replay-btn').textContent = '✕ Videolarni yopish';
+    } else {
+      box.innerHTML = '';
+      box.hidden = true;
+      $('replay-btn').textContent = '🎬 Videolarni qayta ko\'rish';
+    }
+  });
+
   // Variant videosi uchun oyna
   function openVideoModal(src, title) {
     $('vmodal-title').textContent = title;
@@ -218,7 +303,8 @@
     $('q-text').textContent = q.text;
     $('q-hint').hidden = !q.multiple;
     $('quiz-error').textContent = '';
-    renderMedia(q);
+    const hasVideos = (q.videos || []).length > 0;
+    setStage(hasVideos && !state.answers[q.id] && !state.seen[q.id] ? 'videos' : 'question', q);
 
     const wrap = $('options');
     wrap.innerHTML = '';
@@ -349,6 +435,7 @@
     const p = state.participant;
     $('done-name').textContent = p ? p.first_name : '';
     $('q-videos').innerHTML = '';
+    $('video-list').innerHTML = '';
     show('view-done');
     confetti();
   }
