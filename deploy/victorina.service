@@ -1,0 +1,17 @@
+# /etc/systemd/system/victorina.service
+[Unit]
+Description=Uyda viktorina sayti
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/victorina_web
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

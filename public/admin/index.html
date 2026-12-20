@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#FF5000" />
+  <title>Admin panel — Uyda viktorina</title>
+  <link rel="icon" href="/img/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/admin/admin.css" />
+</head>
+<body>
+  <!-- ===== Kirish ===== -->
+  <section id="login" class="login" hidden>
+    <form id="login-form" class="login-card" autocomplete="on">
+      <img src="/img/logo.png" alt="Uyda" class="login-logo" />
+      <h1>Admin panel</h1>
+      <p class="muted">Viktorinani boshqarish uchun kiring</p>
+      <label class="field"><span>Login</span><input id="lg-user" autocomplete="username" required /></label>
+      <label class="field"><span>Parol</span><input id="lg-pass" type="password" autocomplete="current-password" required /></label>
+      <p class="error" id="lg-error" role="alert"></p>
+      <button class="btn btn-primary btn-block" type="submit">Kirish</button>
+    </form>
+  </section>
+
+  <!-- ===== Panel ===== -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <img src="/img/logo.png" alt="Uyda" />
+        <span class="brand-sub">Viktorina admin</span>
+      </div>
+      <nav class="tabs" id="tabs">
+        <button data-tab="stats" class="active">📊 <span>Statistika</span></button>
+        <button data-tab="questions">❓ <span>Savollar</span></button>
+        <button data-tab="participants">👥 <span>Ishtirokchilar</span></button>
+        <button data-tab="draw">🎁 <span>Generatsiya</span></button>
+      </nav>
+      <div class="top-actions">
+        <span class="live" id="live" title="Real vaqt ulanishi"><i></i><b>Jonli</b></span>
+        <button class="btn btn-ghost btn-sm" id="logout">Chiqish</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <!-- Statistika -->
+      <section id="tab-stats" class="tab">
+        <div class="tab-head">
+          <h2>Real vaqt statistikasi</h2>
+          <button class="btn btn-ghost btn-sm" id="fullscreen">⛶ To'liq ekran</button>
+        </div>
+        <div class="cards" id="stat-cards"></div>
+        <div class="stats-grid">
+          <div id="stat-questions" class="stat-questions"></div>
+          <aside class="feed-box">
+            <h3>So'nggi javoblar</h3>
+            <ul id="feed" class="feed"></ul>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Savollar -->
+      <section id="tab-questions" class="tab" hidden>
+        <div class="tab-head">
+          <h2>Savollar <small id="q-count"></small></h2>
+          <button class="btn btn-primary" id="add-question">+ Yangi savol</button>
+        </div>
+        <div id="question-list" class="question-list"></div>
+      </section>
+
+      <!-- Ishtirokchilar -->
+      <section id="tab-participants" class="tab" hidden>
+        <div class="tab-head">
+          <h2>Ishtirokchilar</h2>
+        </div>
+        <div class="cards" id="p-cards"></div>
+        <div class="toolbar">
+          <input type="search" id="p-search" placeholder="Ism yoki familiya bo'yicha qidirish..." />
+          <select id="p-filter">
+            <option value="all">Hammasi</option>
+            <option value="done">Yakunlaganlar</option>
+            <option value="progress">Jarayonda</option>
+            <option value="starred">Yulduzchalilar ⭐</option>
+            <option value="won">G'oliblar 🎁</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="p-table">
+            <thead>
+              <tr>
+                <th class="c-star">⭐</th>
+                <th>#</th>
+                <th>Ism familiya</th>
+                <th>Javoblar</th>
+                <th>To'g'ri</th>
+                <th>Holat</th>
+                <th class="hide-sm">Vaqt</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <p class="empty" id="p-empty" hidden>Ishtirokchilar topilmadi</p>
+        </div>
+      </section>
+
+      <!-- Generatsiya -->
+      <section id="tab-draw" class="tab" hidden>
+        <div class="tab-head">
+          <h2>Sovg'a generatsiyasi</h2>
+          <button class="btn btn-ghost btn-sm" id="draw-fullscreen">⛶ To'liq ekran</button>
+        </div>
+        <div class="draw-stage" id="draw-stage">
+          <p class="draw-pool">Yulduzchali ishtirokchilar: <b id="pool-count">0</b></p>
+          <div class="draw-name" id="draw-name">🎁</div>
+          <p class="draw-caption" id="draw-caption">Generatsiya tugmasini bosing</p>
+          <button class="btn btn-primary btn-xl" id="draw-btn">🎲 Generatsiya qilish</button>
+        </div>
+        <div class="winners">
+          <div class="tab-head">
+            <h3>G'oliblar</h3>
+            <button class="btn btn-ghost btn-sm" id="draw-reset">Ro'yxatni tozalash</button>
+          </div>
+          <ol id="winners" class="winner-list"></ol>
+          <p class="muted small">G'olib bo'lgan xodim keyingi generatsiyalarda ishtirok etmaydi. "Qaytarish" tugmasi uni yana ro'yxatga qo'shadi.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===== Modal ===== -->
+  <div class="modal" id="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <button class="modal-x" data-close aria-label="Yopish">✕</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/admin/admin.js"></script>
+</body>
+</html>

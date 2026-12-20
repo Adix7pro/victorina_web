@@ -1,0 +1,327 @@
+(function () {
+  'use strict';
+
+  const TOKEN_KEY = 'uyda_quiz_token';
+  const $ = (id) => document.getElementById(id);
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+  const store = {
+    get() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } },
+    set(v) { try { localStorage.setItem(TOKEN_KEY, v); } catch (e) { /* ignore */ } },
+    clear() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ } },
+  };
+
+  let token = store.get();
+  let state = { questions: [], answers: {}, idx: 0, participant: null, selection: [] };
+
+  async function api(path, opts) {
+    opts = opts || {};
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['X-Token'] = token;
+    const res = await fetch(path, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* ignore */ }
+    if (!res.ok) {
+      const err = new Error(data.error || 'Xatolik yuz berdi. Qayta urinib ko\'ring.');
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  function show(view) {
+    ['view-register', 'view-quiz', 'view-done', 'view-wait'].forEach((v) => { $(v).hidden = v !== view; });
+    window.scrollTo(0, 0);
+  }
+  function loading(on) { $('loader').hidden = !on; }
+
+  // ---------- Boshlash ----------
+  async function init() {
+    loading(true);
+    try {
+      const cfg = await api('/api/config');
+      document.querySelectorAll('.team-name').forEach((el) => { el.textContent = cfg.team; });
+    } catch (e) { /* ignore */ }
+
+    if (token) {
+      try {
+        await loadQuiz();
+        loading(false);
+        return;
+      } catch (e) {
+        if (e.status === 401) { token = null; store.clear(); }
+      }
+    }
+    loading(false);
+    show('view-register');
+    setTimeout(() => $('first_name').focus(), 50);
+  }
+
+  // ---------- Ro'yxatdan o'tish ----------
+  $('reg-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const first = $('first_name').value.trim();
+    const last = $('last_name').value.trim();
+    $('reg-error').textContent = '';
+    if (first.length < 2) { $('reg-error').textContent = 'Ismingizni kiriting.'; $('first_name').focus(); return; }
+    if (last.length < 2) { $('reg-error').textContent = 'Familiyangizni kiriting.'; $('last_name').focus(); return; }
+    $('reg-btn').disabled = true;
+    loading(true);
+    try {
+      const data = await api('/api/register', { method: 'POST', body: { first_name: first, last_name: last } });
+      token = data.token;
+      store.set(token);
+      await loadQuiz();
+    } catch (e) {
+      $('reg-error').textContent = e.message;
+    } finally {
+      $('reg-btn').disabled = false;
+      loading(false);
+    }
+  });
+
+  // ---------- Savollar ----------
+  async function loadQuiz() {
+    const data = await api('/api/quiz');
+    state.questions = data.questions;
+    state.answers = data.answers || {};
+    state.participant = data.participant;
+
+    if (data.participant.completed) return showDone();
+    if (!state.questions.length) return show('view-wait');
+
+    const firstUnanswered = state.questions.findIndex((q) => !state.answers[q.id]);
+    state.idx = firstUnanswered === -1 ? state.questions.length - 1 : firstUnanswered;
+    $('quiz-user').textContent = data.participant.first_name + ' ' + data.participant.last_name;
+    show('view-quiz');
+    renderQuestion();
+  }
+
+  function youtubeId(url) {
+    const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([\w-]{11})/);
+    return m ? m[1] : null;
+  }
+
+  function renderMedia(q) {
+    const box = $('q-media');
+    box.innerHTML = '';
+    const src = q.video || q.video_url;
+    if (!src) return;
+
+    const yt = !q.video && youtubeId(src);
+    if (yt) {
+      const iframe = document.createElement('iframe');
+      iframe.src = 'https://www.youtube-nocookie.com/embed/' + yt + '?rel=0&playsinline=1';
+      iframe.allow = 'accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen';
+      iframe.allowFullscreen = true;
+      iframe.title = 'Savol videosi';
+      box.appendChild(iframe);
+      return;
+    }
+
+    const video = document.createElement('video');
+    video.src = src;
+    video.controls = true;
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.preload = 'metadata';
+    box.appendChild(video);
+
+    const cover = document.createElement('button');
+    cover.type = 'button';
+    cover.className = 'play-cover';
+    cover.setAttribute('aria-label', 'Videoni ko\'rish');
+    cover.innerHTML = '<span class="play-btn">▶</span><span class="play-label">Videoni ko\'rish uchun bosing</span>';
+    cover.addEventListener('click', () => {
+      cover.remove();
+      const p = video.play();
+      if (p && p.catch) p.catch(() => {});
+    });
+    video.addEventListener('play', () => cover.remove(), { once: true });
+    box.appendChild(cover);
+  }
+
+  function renderQuestion() {
+    const q = state.questions[state.idx];
+    const total = state.questions.length;
+    state.selection = (state.answers[q.id] || []).slice();
+
+    $('q-counter').textContent = 'Savol ' + (state.idx + 1) + '/' + total;
+    const answeredCount = state.questions.filter((x) => state.answers[x.id]).length;
+    $('progress-bar').style.width = Math.round((answeredCount / total) * 100) + '%';
+    $('q-text').textContent = q.text;
+    $('q-hint').hidden = !q.multiple;
+    $('quiz-error').textContent = '';
+    renderMedia(q);
+
+    const wrap = $('options');
+    wrap.innerHTML = '';
+    wrap.setAttribute('aria-label', q.text);
+    q.options.forEach((o, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'option' + (q.multiple ? ' multi' : '');
+      b.dataset.id = o.id;
+      b.setAttribute('role', q.multiple ? 'checkbox' : 'radio');
+      const letter = document.createElement('span');
+      letter.className = 'letter';
+      letter.textContent = LETTERS[i] || i + 1;
+      const t = document.createElement('span');
+      t.className = 'otext';
+      t.textContent = o.text;
+      b.append(letter, t);
+      b.addEventListener('click', () => toggleOption(q, o.id));
+      wrap.appendChild(b);
+    });
+    paintSelection();
+
+    $('prev-btn').style.visibility = state.idx === 0 ? 'hidden' : 'visible';
+    $('next-btn').textContent = state.idx === total - 1 ? 'Yakunlash ✓' : 'Keyingi →';
+
+    const dots = $('dots');
+    dots.innerHTML = '';
+    if (total <= 30) {
+      state.questions.forEach((x, i) => {
+        const d = document.createElement('span');
+        if (state.answers[x.id]) d.className = 'ans';
+        if (i === state.idx) d.className = 'cur';
+        dots.appendChild(d);
+      });
+    }
+  }
+
+  function toggleOption(q, id) {
+    if (q.multiple) {
+      const i = state.selection.indexOf(id);
+      if (i > -1) state.selection.splice(i, 1);
+      else state.selection.push(id);
+    } else {
+      state.selection = [id];
+    }
+    $('quiz-error').textContent = '';
+    paintSelection();
+  }
+
+  function paintSelection() {
+    document.querySelectorAll('#options .option').forEach((el) => {
+      const on = state.selection.includes(Number(el.dataset.id));
+      el.classList.toggle('selected', on);
+      el.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+  }
+
+  function sameSet(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    return a.every((x) => b.includes(x));
+  }
+
+  $('next-btn').addEventListener('click', async () => {
+    const q = state.questions[state.idx];
+    if (!state.selection.length) {
+      $('quiz-error').textContent = 'Iltimos, javobni belgilang.';
+      return;
+    }
+    const btn = $('next-btn');
+    btn.disabled = true;
+    try {
+      if (!sameSet(state.selection, state.answers[q.id])) {
+        const res = await api('/api/answer', { method: 'POST', body: { question_id: q.id, option_ids: state.selection } });
+        state.answers[q.id] = state.selection.slice();
+        state.participant = res.participant;
+      }
+      const isLast = state.idx === state.questions.length - 1;
+      if (isLast) {
+        const unanswered = state.questions.findIndex((x) => !state.answers[x.id]);
+        if (unanswered > -1) {
+          state.idx = unanswered;
+          renderQuestion();
+          $('quiz-error').textContent = 'Bu savolga hali javob berilmagan.';
+          return;
+        }
+        const res = await api('/api/finish', { method: 'POST' });
+        state.participant = res.participant;
+        showDone();
+      } else {
+        state.idx++;
+        renderQuestion();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } catch (e) {
+      if (e.status === 401) { store.clear(); location.reload(); return; }
+      if (e.data && e.data.participant && e.data.participant.completed) return showDone();
+      if (/yakunlagansiz/.test(e.message)) return showDone();
+      if (e.status === 404) { await loadQuiz().catch(() => {}); }
+      $('quiz-error').textContent = e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('prev-btn').addEventListener('click', () => {
+    if (state.idx > 0) {
+      state.idx--;
+      renderQuestion();
+    }
+  });
+
+  // ---------- Yakun ----------
+  function showDone() {
+    const p = state.participant;
+    $('done-name').textContent = p ? p.first_name : '';
+    $('q-media').innerHTML = '';
+    show('view-done');
+    confetti();
+  }
+
+  function confetti() {
+    const canvas = $('confetti');
+    const ctx = canvas.getContext('2d');
+    if (!ctx || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const dpr = window.devicePixelRatio || 1;
+    const resize = () => {
+      canvas.width = innerWidth * dpr;
+      canvas.height = innerHeight * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    const colors = ['#ff5000', '#ff8a4c', '#ffc7a8', '#ffd166', '#2b2240', '#ffffff'];
+    const pieces = Array.from({ length: 160 }, () => ({
+      x: Math.random() * innerWidth,
+      y: -20 - Math.random() * innerHeight,
+      w: 6 + Math.random() * 6,
+      h: 8 + Math.random() * 8,
+      vy: 2 + Math.random() * 3,
+      vx: -1 + Math.random() * 2,
+      r: Math.random() * Math.PI,
+      vr: -0.1 + Math.random() * 0.2,
+      c: colors[Math.floor(Math.random() * colors.length)],
+    }));
+    const start = performance.now();
+    (function frame(t) {
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      const running = t - start < 6000;
+      let alive = 0;
+      for (const p of pieces) {
+        p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        if (p.y > innerHeight + 20 && running) { p.y = -20; p.x = Math.random() * innerWidth; }
+        if (p.y <= innerHeight + 20) alive++;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.r);
+        ctx.fillStyle = p.c;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      if (alive) requestAnimationFrame(frame);
+      else ctx.clearRect(0, 0, innerWidth, innerHeight);
+    })(start);
+  }
+
+  init();
+})();
