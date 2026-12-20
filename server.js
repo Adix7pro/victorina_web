@@ -689,11 +689,24 @@ app.get('/api/admin/qr', adminAuth, async (req, res) => {
 
 // ---------- Statik fayllar ----------
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', fallthrough: false }));
-app.get(['/admin', '/admin/'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin', 'index.html')));
-// HTML/CSS/JS har safar ETag orqali tekshiriladi — yangilanish darhol hammaga yetib boradi
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
+// HTML sahifalar: CSS/JS havolalariga versiya qo'shiladi (?v=...), shunda yangilanishdan keyin
+// brauzer eski keshlangan faylni hech qachon ishlatmaydi.
+const ASSET_VERSION = Date.now().toString(36);
+function sendPage(file) {
+  return (req, res) => {
+    fs.readFile(path.join(__dirname, 'public', file), 'utf8', (err, html) => {
+      if (err) return res.status(500).send('Server xatosi');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.type('html').send(html.replace(/\{\{V\}\}/g, ASSET_VERSION));
+    });
+  };
+}
+app.get(['/admin', '/admin/', '/admin/index.html'], sendPage('admin/index.html'));
+app.get(['/', '/index.html'], sendPage('index.html'));
+// CSS/JS har safar ETag orqali tekshiriladi
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0, index: false }));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
-app.use((req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.use(sendPage('index.html'));
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
