@@ -388,3 +388,32 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--ok); cur
 .tabs { justify-content: flex-start; }
 .tabs button:first-child { margin-left: auto; }
 .tabs button:last-child { margin-right: auto; }
+
+/* ---------- Telefon moslashuvi ---------- */
+a.btn { text-decoration: none; }
+@media (max-width: 520px) {
+  /* 7 ta tab bitta qatorga sig'adi */
+  .tabs { gap: 2px; }
+  .tabs button { flex: 1 1 0; min-width: 0; padding: 8px 0; font-size: 19px; margin: 0 !important; }
+  .tab-head { flex-wrap: wrap; gap: 8px; }
+  .tab-head h2 { font-size: 20px; }
+  /* Ishtirokchilar jadvali: #, To'g'ri, Holat ustunlari yashiriladi */
+  #p-table th:nth-child(2), #p-table td:nth-child(2),
+  #p-table th:nth-child(5), #p-table td:nth-child(5),
+  #p-table th:nth-child(6), #p-table td:nth-child(6) { display: none; }
+  #p-table th, #p-table td { padding-left: 8px; padding-right: 8px; }
+  #p-table .prog .bar { width: 46px; }
+  .cat-list { grid-template-columns: 1fr; }
+  .tb-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .table { min-width: 0; }
+  #p-table td .cat-tag { margin-left: 0; margin-top: 3px; }
+  #p-table td:nth-child(3) b { display: block; }
+}
+@media (max-width: 520px) {
+  .cards { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card { padding: 10px 12px; }
+  .card .label { font-size: 11px; }
+  .card .value { font-size: 24px; }
+}

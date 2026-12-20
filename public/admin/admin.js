@@ -289,7 +289,7 @@
           <div class="qi-actions">
             <button class="btn btn-ghost btn-sm" data-act="edit">✎ Tahrirlash</button>
             ${main
-              ? '<button class="btn btn-ghost btn-sm" data-act="cats">🏷 Toifalar</button>'
+              ? '<button class="btn btn-ghost btn-sm" data-act="cats">🏷️ Toifalar</button>'
               : '<button class="btn btn-danger btn-sm" data-act="del">🗑 O\'chirish</button>'}
           </div>
         </div>`;
@@ -488,7 +488,7 @@
       ? `<div class="field" style="margin-top:14px"><span>Variantlar</span></div>
          <div class="main-cats">${categories.map((c) => catTag(c)).join('')}</div>
          <p class="muted small">Asosiy savolning variantlari — xodim toifalari. Ularni nomini va natija matnini
-           <b>🏷 Toifalar</b> bo'limida tahrirlaysiz.</p>`
+           <b>🏷️ Toifalar</b> bo'limida tahrirlaysiz.</p>`
       : `<div class="field" style="margin-top:14px"><span>Variantlar — har birini toifaga biriktiring, 🎬 bilan video biriktiring</span></div>
         <div class="opt-rows" id="opt-rows">${opts.map(optionRow).join('')}</div>
         <div class="ed-video-actions">

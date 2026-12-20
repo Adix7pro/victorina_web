@@ -94,3 +94,12 @@ body {
   .ov-card { border-radius: 14px; padding: 14px; }
   .qr-view { flex-direction: column; text-align: center; }
 }
+@media (max-width: 800px) {
+  .tb-top { flex-wrap: wrap; gap: 8px 12px; }
+  .tb-title { white-space: nowrap; }
+  .tb-nums { order: 3; flex-basis: 100%; margin-left: 0; gap: 16px; }
+  .live { margin-left: auto; }
+  .big { justify-content: flex-start; padding-top: 8px; }
+  .big-sub { margin-left: 0; }
+  .qr-view img { height: auto; width: min(80vw, 360px); padding: 14px; border-radius: 18px; }
+}
