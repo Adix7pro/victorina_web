@@ -417,3 +417,14 @@ a.btn { text-decoration: none; }
   .card .value { font-size: 24px; }
 }
 .pd-res-text { white-space: pre-line; margin: 10px 0 0; line-height: 1.55; }
+
+/* Bosiladigan kartochkalar */
+button.card { appearance: none; font: inherit; color: inherit; text-align: left; width: 100%; }
+.card[data-go] { cursor: pointer; transition: transform .12s, box-shadow .18s, border-color .18s; }
+.card[data-go]:hover { border-color: #ffc9ad; box-shadow: 0 10px 24px -16px rgba(255, 80, 0, .55); transform: translateY(-1px); }
+.card[data-go]:active { transform: translateY(0); }
+.card-more { font-size: 12px; font-weight: 700; color: var(--brand-dark); margin-top: 4px; }
+.card.accent .card-more { color: rgba(255, 255, 255, .9); }
+.card.on:not(.accent) { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
+.card.accent.on { box-shadow: 0 0 0 3px #ffd2bc; }
+@media (max-width: 520px) { .card-more { font-size: 11px; } }

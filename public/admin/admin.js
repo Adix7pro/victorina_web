@@ -161,9 +161,25 @@
   $('draw-fullscreen').addEventListener('click', () => fullscreen($('draw-stage')));
 
   // ---------- Statistika ----------
-  function card(label, value, accent) {
-    return `<div class="card${accent ? ' accent' : ''}"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div></div>`;
+  // go: 'done' | 'progress' | 'starred' | 'won' | 'all' — ishtirokchilar filtri; 'questions' — savollar bo'limi
+  function card(label, value, accent, go) {
+    const on = go && current === 'participants' && $('p-filter').value === go;
+    return `<button type="button" class="card${accent ? ' accent' : ''}${on ? ' on' : ''}" ${go ? `data-go="${go}"` : ''}>
+      <div class="label">${esc(label)}</div><div class="value">${esc(value)}</div>
+      ${go ? `<div class="card-more">${go === 'questions' ? 'Savollarni ko\'rish' : 'Ro\'yxatni ko\'rish'} →</div>` : ''}</button>`;
   }
+
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('.card[data-go]');
+    if (!c) return;
+    const go = c.dataset.go;
+    if (go === 'questions') return switchTab('questions');
+    $('p-filter').value = go;
+    $('p-search').value = '';
+    if (current === 'participants') loadParticipants();
+    else switchTab('participants');
+    setTimeout(() => $('p-filter').scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+  });
 
   function catTag(c) {
     return c ? `<span class="cat-tag" style="--c:${esc(c.color)}">${esc(c.name)}</span>` : '';
@@ -192,11 +208,11 @@
     try { s = await api('/api/admin/stats'); } catch (e) { return; }
     const t = s.totals;
     $('stat-cards').innerHTML =
-      card('Ishtirokchilar', t.participants, true) +
-      card('Yakunlaganlar', t.completed) +
-      card('Yulduzchalilar ⭐', t.starred) +
-      card('Savollar', t.questions) +
-      card('Jami javoblar', t.answers);
+      card('Ishtirokchilar', t.participants, true, 'all') +
+      card('Yakunlaganlar', t.completed, false, 'done') +
+      card('Yulduzchalilar ⭐', t.starred, false, 'starred') +
+      card('Savollar', t.questions, false, 'questions') +
+      card('Jami javoblar', t.answers, false, 'all');
 
     if (!s.questions.length) {
       $('stat-questions').innerHTML = '<div class="sq"><p class="muted">Hali savollar qo\'shilmagan. "Savollar" bo\'limidan qo\'shing.</p></div>';
@@ -757,11 +773,11 @@
     participants = d.participants;
     const done = participants.filter((p) => p.completed).length;
     $('p-cards').innerHTML =
-      card('Jami ishtirokchilar', participants.length, true) +
-      card('Yakunlaganlar', done) +
-      card('Jarayonda', participants.length - done) +
-      card('Yulduzchalilar ⭐', participants.filter((p) => p.starred).length) +
-      card('G\'oliblar 🎁', participants.filter((p) => p.won_at).length);
+      card('Jami ishtirokchilar', participants.length, true, 'all') +
+      card('Yakunlaganlar', done, false, 'done') +
+      card('Jarayonda', participants.length - done, false, 'progress') +
+      card('Yulduzchalilar ⭐', participants.filter((p) => p.starred).length, false, 'starred') +
+      card('G\'oliblar 🎁', participants.filter((p) => p.won_at).length, false, 'won');
     renderParticipants();
   }
 
@@ -793,7 +809,10 @@
   }
 
   $('p-search').addEventListener('input', renderParticipants);
-  $('p-filter').addEventListener('change', renderParticipants);
+  $('p-filter').addEventListener('change', () => {
+    renderParticipants();
+    document.querySelectorAll('#p-cards .card[data-go]').forEach((c) => c.classList.toggle('on', c.dataset.go === $('p-filter').value));
+  });
 
   $('p-table').addEventListener('click', async (e) => {
     const tr = e.target.closest('tr[data-id]');
