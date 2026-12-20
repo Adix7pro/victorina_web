@@ -325,15 +325,17 @@
     if (!box) return;
     if (!edVideos.length) {
       box.innerHTML = '<p class="muted small ved-empty">Hali video qo\'shilmagan</p>';
+      document.querySelectorAll('#opt-rows .opt-row').forEach(paintOptionVideo);
       return;
     }
+    setTimeout(() => document.querySelectorAll('#opt-rows .opt-row').forEach(paintOptionVideo), 0);
     box.innerHTML = edVideos
       .map((v, i) => {
         let body;
         if (v.uploading) {
           body = `<div class="ved-name">${esc(v.name)}</div><div class="upload-progress"><i style="width:${v.progress || 0}%"></i></div><small class="muted">Yuklanmoqda... ${v.progress || 0}%</small>`;
         } else if (v.file) {
-          body = `<video src="${esc(v.src)}" controls preload="metadata" playsinline></video>`;
+          body = `${v.name ? `<div class="ved-name">📄 ${esc(v.name)}</div>` : ''}<video src="${esc(v.src)}" controls preload="metadata" playsinline></video>`;
         } else {
           body = `<div class="ved-url">🔗 <a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.url)}</a></div>`;
         }
@@ -370,6 +372,8 @@
           item.uploading = false;
           item.file = r.file;
           item.src = r.src;
+          item.name = r.name || item.name;
+          document.querySelectorAll('#opt-rows .opt-row').forEach(paintOptionVideo);
         })
         .catch((err) => {
           const i = edVideos.indexOf(item);
@@ -385,7 +389,7 @@
 
   // --- Variant qatorlari ---
   function optionRow(o) {
-    return `<div class="opt-row" data-video="${o && o.video_file ? esc(o.video_file) : ''}" data-src="${o && o.video ? esc(o.video) : ''}">
+    return `<div class="opt-row" data-video="${o && o.video_file ? esc(o.video_file) : ''}" data-src="${o && o.video ? esc(o.video) : ''}" data-name="${o && o.video_name ? esc(o.video_name) : ''}">
       <span class="ltr"></span>
       <label class="ok" title="To'g'ri javob"><input type="checkbox" class="o-ok" ${o && o.is_correct ? 'checked' : ''} /> <span>to'g'ri</span></label>
       <div class="o-main">
@@ -403,7 +407,9 @@
     if (row.dataset.uploading) {
       st.innerHTML = `<span class="vchip">⏳ Yuklanmoqda... ${row.dataset.uploading}%</span>`;
     } else if (row.dataset.video) {
-      st.innerHTML = `<span class="vchip on">🎬 Video biriktirilgan · <a href="${esc(row.dataset.src)}" target="_blank" rel="noopener">ko'rish</a>
+      const idx = edVideos.findIndex((v) => v.file === row.dataset.video);
+      const label = (idx > -1 ? idx + 1 + '-video' : 'Video') + (row.dataset.name ? ' · ' + row.dataset.name : '');
+      st.innerHTML = `<span class="vchip on">🎬 ${esc(label)} · <a href="${esc(row.dataset.src)}" target="_blank" rel="noopener">ko'rish</a>
         <button type="button" class="vchip-x" title="Videoni olib tashlash">✕</button></span>`;
     } else {
       st.innerHTML = '';
@@ -422,7 +428,7 @@
     editorOpen = true;
     pendingUploads = 0;
     edVideos = q
-      ? q.videos.map((v) => (v.type === 'file' ? { file: v.file, src: v.src } : { url: v.src }))
+      ? q.videos.map((v) => (v.type === 'file' ? { file: v.file, src: v.src, name: v.name } : { url: v.src }))
       : [];
     const opts = q ? q.options : [null, null, null, null];
     openModal(`
@@ -515,38 +521,90 @@
       if (e.target.closest('.vchip-x')) {
         row.dataset.video = '';
         row.dataset.src = '';
+        row.dataset.name = '';
+        paintOptionVideo(row);
+        return;
+      }
+      const pick = e.target.closest('[data-pick]');
+      if (pick) {
+        const val = pick.dataset.pick;
+        closePickers();
+        if (val === 'upload') return uploadOptionVideo(row);
+        if (val === 'none') {
+          row.dataset.video = '';
+          row.dataset.src = '';
+          row.dataset.name = '';
+        } else {
+          const v = edVideos[Number(val)];
+          if (!v || !v.file) return;
+          row.dataset.video = v.file;
+          row.dataset.src = v.src;
+          row.dataset.name = v.name || '';
+        }
         paintOptionVideo(row);
         return;
       }
       if (e.target.closest('.o-vid')) {
         if (row.dataset.uploading) return;
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'video/*';
-        input.addEventListener('change', () => {
-          const file = input.files[0];
-          if (!file) return;
-          row.dataset.uploading = '0';
-          paintOptionVideo(row);
-          trackUpload(1);
-          uploadVideo(file, (p) => {
-            row.dataset.uploading = String(p);
-            paintOptionVideo(row);
-          })
-            .then((r) => {
-              row.dataset.video = r.file;
-              row.dataset.src = r.src;
-            })
-            .catch((err) => toast(err.message, true))
-            .finally(() => {
-              delete row.dataset.uploading;
-              trackUpload(-1);
-              paintOptionVideo(row);
-            });
-        });
-        input.click();
+        const wasOpen = row.querySelector('.vpicker');
+        closePickers();
+        if (!wasOpen) openPicker(row);
       }
     });
+
+    // Variantga video tanlash menyusi: tepada yuklangan videolar + yangi yuklash
+    function closePickers() {
+      document.querySelectorAll('#opt-rows .vpicker').forEach((p) => p.remove());
+    }
+    function openPicker(row) {
+      const ready = edVideos.map((v, i) => ({ v, i })).filter((x) => x.v.file && !x.v.uploading);
+      const items = ready.length
+        ? ready
+            .map(
+              ({ v, i }) =>
+                `<button type="button" data-pick="${i}" class="${v.file === row.dataset.video ? 'cur' : ''}">
+                  <b>🎬 ${i + 1}-video</b><span>${esc(v.name || 'nomsiz video')}</span></button>`
+            )
+            .join('')
+        : '<p class="muted small">Tepada hali video yuklanmagan. Avval "+ Video yuklash" bilan yuklang yoki pastdan yangi fayl tanlang.</p>';
+      row.insertAdjacentHTML(
+        'beforeend',
+        `<div class="vpicker">
+          <div class="vpicker-title">Variantga qaysi video biriktirilsin?</div>
+          ${items}
+          <button type="button" data-pick="upload" class="vpicker-up">⬆ Kompyuterdan boshqa video yuklash</button>
+          ${row.dataset.video ? '<button type="button" data-pick="none" class="vpicker-del">✕ Videoni olib tashlash</button>' : ''}
+        </div>`
+      );
+    }
+    function uploadOptionVideo(row) {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'video/*';
+      input.addEventListener('change', () => {
+        const file = input.files[0];
+        if (!file) return;
+        row.dataset.uploading = '0';
+        paintOptionVideo(row);
+        trackUpload(1);
+        uploadVideo(file, (p) => {
+          row.dataset.uploading = String(p);
+          paintOptionVideo(row);
+        })
+          .then((r) => {
+            row.dataset.video = r.file;
+            row.dataset.src = r.src;
+            row.dataset.name = r.name || file.name;
+          })
+          .catch((err) => toast(err.message, true))
+          .finally(() => {
+            delete row.dataset.uploading;
+            trackUpload(-1);
+            paintOptionVideo(row);
+          });
+      });
+      input.click();
+    }
 
     $('q-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -566,12 +624,13 @@
         text: r.querySelector('.o-text').value.trim(),
         is_correct: r.querySelector('.o-ok').checked,
         video: r.dataset.video || null,
+        video_name: r.dataset.name || null,
       }))
       .filter((o) => o.text);
     if (!text) return (err.textContent = 'Savol matnini kiriting.');
     if (options.length < 2) return (err.textContent = 'Kamida 2 ta variant kiriting.');
     if (!options.some((o) => o.is_correct)) return (err.textContent = 'Kamida bitta to\'g\'ri javobni belgilang.');
-    const videos = edVideos.map((v) => (v.file ? { file: v.file } : { url: v.url }));
+    const videos = edVideos.map((v) => (v.file ? { file: v.file, name: v.name || null } : { url: v.url }));
 
     const save = $('q-save');
     save.disabled = true;

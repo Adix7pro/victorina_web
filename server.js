@@ -107,6 +107,7 @@ function loadQuestions(withCorrect) {
     if (withCorrect) {
       item.is_correct = !!o.is_correct;
       item.video_file = o.video_path || null;
+      item.video_name = o.video_name || null;
     }
     if (o.is_correct) b.correct++;
     b.options.push(item);
@@ -116,7 +117,7 @@ function loadQuestions(withCorrect) {
     if (!b) continue;
     b.videos.push(
       v.video_path
-        ? { id: v.id, type: 'file', src: '/uploads/' + v.video_path, file: v.video_path }
+        ? { id: v.id, type: 'file', src: '/uploads/' + v.video_path, file: v.video_path, name: v.video_name || null }
         : { id: v.id, type: 'url', src: v.video_url }
     );
   }
@@ -458,7 +459,10 @@ app.post('/api/admin/upload', adminAuth, (req, res) => {
       return res.status(400).json({ error: msg });
     }
     if (!req.file) return res.status(400).json({ error: 'Video tanlanmagan.' });
-    res.json({ file: req.file.filename, src: '/uploads/' + req.file.filename });
+    // multer asl nomni latin1 sifatida beradi — UTF-8 ga o'giramiz (kirill/o'zbek harflari uchun)
+    let name = req.file.originalname || '';
+    try { name = Buffer.from(name, 'latin1').toString('utf8'); } catch (e) { /* ignore */ }
+    res.json({ file: req.file.filename, src: '/uploads/' + req.file.filename, name: name.slice(0, 200) });
   });
 });
 
@@ -472,11 +476,11 @@ function parseQuestionInput(body) {
     if (v && v.file) {
       const f = validFile(v.file);
       if (!f) return { error: 'Video fayl topilmadi. Uni qayta yuklang.' };
-      videos.push({ file: f, url: null });
+      videos.push({ file: f, url: null, name: v.name ? String(v.name).slice(0, 200) : null });
     } else if (v && v.url) {
       const u = String(v.url).trim().slice(0, 1000);
       if (!/^https?:\/\//i.test(u)) return { error: 'Video havolasi http:// yoki https:// bilan boshlanishi kerak.' };
-      videos.push({ file: null, url: u });
+      videos.push({ file: null, url: u, name: null });
     }
   }
   if (videos.length > 20) return { error: 'Bitta savolga ko\'pi bilan 20 ta video qo\'shish mumkin.' };
@@ -490,7 +494,8 @@ function parseQuestionInput(body) {
       video = validFile(o.video);
       if (!video) return { error: 'Variant videosi topilmadi. Uni qayta yuklang.' };
     }
-    options.push({ id: o.id ? Number(o.id) : null, text: t, is_correct: !!o.is_correct, video });
+    const videoName = video && o.video_name ? String(o.video_name).slice(0, 200) : null;
+    options.push({ id: o.id ? Number(o.id) : null, text: t, is_correct: !!o.is_correct, video, video_name: videoName });
   }
   if (options.length < 2) return { error: 'Kamida 2 ta variant kiriting.' };
   if (!options.some((o) => o.is_correct)) return { error: 'Kamida bitta to\'g\'ri javobni belgilang.' };
@@ -500,16 +505,18 @@ function parseQuestionInput(body) {
 function saveOptions(questionId, list) {
   const existing = new Map(stmt.optionsOf.all(questionId).map((o) => [o.id, o]));
   const keep = new Set();
-  const upd = db.prepare('UPDATE options SET text = ?, is_correct = ?, position = ?, video_path = ? WHERE id = ?');
+  const upd = db.prepare(
+    'UPDATE options SET text = ?, is_correct = ?, position = ?, video_path = ?, video_name = ? WHERE id = ?'
+  );
   const ins = db.prepare(
-    'INSERT INTO options (question_id, text, is_correct, position, video_path) VALUES (?, ?, ?, ?, ?)'
+    'INSERT INTO options (question_id, text, is_correct, position, video_path, video_name) VALUES (?, ?, ?, ?, ?, ?)'
   );
   list.forEach((o, i) => {
     if (o.id && existing.has(o.id)) {
-      upd.run(o.text, o.is_correct ? 1 : 0, i, o.video, o.id);
+      upd.run(o.text, o.is_correct ? 1 : 0, i, o.video, o.video_name, o.id);
       keep.add(o.id);
     } else {
-      ins.run(questionId, o.text, o.is_correct ? 1 : 0, i, o.video);
+      ins.run(questionId, o.text, o.is_correct ? 1 : 0, i, o.video, o.video_name);
     }
   });
   for (const id of existing.keys()) if (!keep.has(id)) db.prepare('DELETE FROM options WHERE id = ?').run(id);
@@ -518,8 +525,10 @@ function saveOptions(questionId, list) {
 const saveQuestion = db.transaction((qid, data) => {
   db.prepare('UPDATE questions SET text = ?, video_path = NULL, video_url = NULL WHERE id = ?').run(data.text, qid);
   db.prepare('DELETE FROM question_videos WHERE question_id = ?').run(qid);
-  const ins = db.prepare('INSERT INTO question_videos (question_id, video_path, video_url, position) VALUES (?, ?, ?, ?)');
-  data.videos.forEach((v, i) => ins.run(qid, v.file, v.url, i));
+  const ins = db.prepare(
+    'INSERT INTO question_videos (question_id, video_path, video_url, video_name, position) VALUES (?, ?, ?, ?, ?)'
+  );
+  data.videos.forEach((v, i) => ins.run(qid, v.file, v.url, v.name, i));
   saveOptions(qid, data.options);
 });
 

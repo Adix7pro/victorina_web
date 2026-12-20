@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS qr_codes (
 // --- Migratsiya: variantlarga video ustuni ---
 const optionCols = db.prepare('PRAGMA table_info(options)').all().map((c) => c.name);
 if (!optionCols.includes('video_path')) db.exec('ALTER TABLE options ADD COLUMN video_path TEXT');
+if (!optionCols.includes('video_name')) db.exec('ALTER TABLE options ADD COLUMN video_name TEXT');
+const qvCols = db.prepare('PRAGMA table_info(question_videos)').all().map((c) => c.name);
+if (!qvCols.includes('video_name')) db.exec('ALTER TABLE question_videos ADD COLUMN video_name TEXT');
 
 // --- Migratsiya: eski "bitta video" maydonlarini question_videos jadvaliga ko'chirish ---
 db.transaction(() => {
