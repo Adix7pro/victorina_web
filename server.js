@@ -596,9 +596,29 @@ function seededShuffle(arr, seed) {
   }
   return out;
 }
+// Har bir xodim uchun videolar va variantlar aralash tartibda (sahifa yangilansa ham o'zgarmaydi).
+// Variant "2-video" kabi nomlangan yoki videoga bog'langan bo'lsa — yangi o'rindagi raqam bilan qayta nomlanadi.
+function shuffleForParticipant(q, pid) {
+  const seed = pid * 7919 + q.id * 104729;
+  const order = seededShuffle(q.videos.map((_, i) => i), seed + 3);
+  const videos = order.map((i) => q.videos[i]);
+  const newPos = new Map(order.map((orig, pos) => [orig, pos]));
+  const label = (v, pos) => pos + 1 + '-' + (v.kind === 'image' ? 'rasm' : 'video');
+  const options = q.options.map((o) => {
+    let orig = o.video ? q.videos.findIndex((v) => v.src === o.video) : -1;
+    if (orig < 0) {
+      const m = String(o.text).trim().match(/^(\d+)\s*-?\s*(video|rasm)$/i);
+      if (m && Number(m[1]) >= 1 && Number(m[1]) <= q.videos.length) orig = Number(m[1]) - 1;
+    }
+    if (orig < 0 || !newPos.has(orig)) return o;
+    const pos = newPos.get(orig);
+    return { ...o, text: label(q.videos[orig], pos), media_index: pos };
+  });
+  return { ...q, videos, options: seededShuffle(options, seed + 17) };
+}
 app.get('/api/quiz', participantAuth, (req, res) => {
   const p = req.participant;
-  const questions = loadQuestions(false).map((q) => ({ ...q, options: seededShuffle(q.options, p.id * 7919 + q.id * 104729 + 17) }));
+  const questions = loadQuestions(false).map((q) => shuffleForParticipant(q, p.id));
   const cpm = catPointsMap();
   const answers = {};
   for (const a of stmt.answersOf.all(p.id)) answers[a.question_id] = answerDetail(a, cpm);

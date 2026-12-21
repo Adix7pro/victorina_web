@@ -598,3 +598,5 @@ img { max-width: 100%; display: block; }
   .answer-zone .options.pics { max-width: 380px; }
   .answer-zone .option.pic .pic-img { aspect-ratio: 16 / 10; }
 }
+/* Variantlar bir xil rangda — rang toifani bildirmasin */
+.answer-zone .option.k0, .answer-zone .option.k1, .answer-zone .option.k2, .answer-zone .option.k3 { background: var(--brand); }
