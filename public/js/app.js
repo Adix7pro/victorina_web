@@ -336,9 +336,9 @@
     $('timer').hidden = false;
     const tick = () => {
       const left = Math.max(0, deadline - Date.now());
-      $('timer-num').textContent = Math.ceil(left / 1000);
+      $('timer-num').textContent = fmtClock(Math.ceil(left / 1000));
       $('timer-bar').style.width = (left / limitMs) * 100 + '%';
-      $('timer').classList.toggle('warn', left <= 5000);
+      $('timer').classList.toggle('warn', left <= 10000);
       if (left <= 0) {
         stopTimer();
         submit(q, null);
@@ -346,6 +346,14 @@
     };
     tick();
     timerId = setInterval(tick, 100);
+  }
+
+  // soniya → "33:20" yoki "1:05:00"
+  function fmtClock(sec) {
+    sec = Math.max(0, Math.round(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    const p = (n) => String(n).padStart(2, '0');
+    return h ? h + ':' + p(m) + ':' + p(s) : m + ':' + p(s);
   }
 
   function updateScore() {
@@ -462,7 +470,7 @@
   // Savol ochilishi bilan taymer serverda boshlanadi
   async function startQuestion(q) {
     $('timer').hidden = false;
-    $('timer-num').textContent = q.time_limit;
+    $('timer-num').textContent = fmtClock(q.time_limit);
     $('timer-bar').style.width = '100%';
     try {
       const r = await api('/api/start', { method: 'POST', body: { question_id: q.id } });

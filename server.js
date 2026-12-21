@@ -13,6 +13,8 @@ const db = require('./db');
 
 // ---------- Sozlamalar ----------
 const PORT = Number(process.env.PORT) || 3000;
+const DEFAULT_TIME_LIMIT = 2000; // soniya — savolga standart javob vaqti
+const MAX_TIME_LIMIT = 7 * 24 * 3600; // amalda cheklovsiz
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || '';
@@ -185,7 +187,7 @@ function loadQuestions(forAdmin) {
       number: i + 1,
       kind: q.kind === 'main' ? 'main' : 'normal',
       text: q.text,
-      time_limit: Number(q.time_limit) || 20,
+      time_limit: Number(q.time_limit) || DEFAULT_TIME_LIMIT,
       videos: b.videos,
       multiple: false,
       options: b.options,
@@ -745,7 +747,7 @@ function answerDetail(a, cpm) {
   };
 }
 function limitOf(q) {
-  return (Number(q.time_limit) || 20) * 1000;
+  return (Number(q.time_limit) || DEFAULT_TIME_LIMIT) * 1000;
 }
 function saveAnswer(p, q, ids, timedOut, elapsed) {
   const limit = limitOf(q);
@@ -1052,8 +1054,8 @@ function parseQuestionInput(body) {
     });
   }
   if (options.length < 2) return { error: 'Kamida 2 ta variant kiriting.' };
-  const tl = Math.round(Number(body.time_limit) || 20);
-  const time_limit = Math.min(300, Math.max(5, tl));
+  const tl = Math.round(Number(body.time_limit) || DEFAULT_TIME_LIMIT);
+  const time_limit = Math.min(MAX_TIME_LIMIT, Math.max(5, tl));
   return { text, videos, options, time_limit };
 }
 

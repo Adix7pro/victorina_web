@@ -219,6 +219,13 @@
         .join('')}</div>`;
   }
 
+  // soniya → "33:20" yoki "1:05:00"
+  function fmtClock(sec) {
+    sec = Math.max(0, Math.round(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    const p = (n) => String(n).padStart(2, '0');
+    return h ? h + ':' + p(m) + ':' + p(s) : m + ':' + p(s);
+  }
   const fmtPts = (n) => (Math.round((Number(n) || 0) * 10) / 10).toString().replace('.', ',');
   const fmtSec = (ms) => (ms == null ? '—' : (Math.round(ms / 100) / 10).toString().replace('.', ',') + ' s');
   const medal = (i) => ['🥇', '🥈', '🥉'][i] || i + 1;
@@ -283,7 +290,7 @@
           return `<div class="sq">
             <div class="sq-head"><div class="sq-num">${q.number}</div><div>
               <div class="sq-title">${esc(q.text)}</div>
-              <div class="sq-meta">Javob berdi: <b>${q.answered}</b> · o'rtacha vaqt: <b>${fmtSec(q.avg_time_ms)}</b> / ${q.time_limit} s${
+              <div class="sq-meta">Javob berdi: <b>${q.answered}</b> · o'rtacha vaqt: <b>${fmtSec(q.avg_time_ms)}</b> / ${fmtClock(q.time_limit)}${
                 q.timeouts ? ` · ⏱ vaqti tugagan: <b>${q.timeouts}</b>` : ''
               }</div>
             </div></div>${catStack(q.cat_picks)}${rows}</div>`;
@@ -327,9 +334,9 @@
         const main = q.kind === 'main';
         const imgN = q.options.filter((o) => o.image).length;
         const video = main
-          ? (imgN ? '🖼 ' + imgN + ' ta rasm' : '⚠️ Rasmlar qo\'yilmagan') + ' · ⏱ ' + q.time_limit + ' s'
+          ? (imgN ? '🖼 ' + imgN + ' ta rasm' : '⚠️ Rasmlar qo\'yilmagan') + ' · ⏱ ' + fmtClock(q.time_limit)
           : q.videos.length
-            ? '🎬 ' + q.videos.length + ' ta media · ⏱ ' + q.time_limit + ' s'
+            ? '🎬 ' + q.videos.length + ' ta media · ⏱ ' + fmtClock(q.time_limit)
             : '⚠️ Video biriktirilmagan';
         const posSel = main
           ? `<span class="num">${i + 1}</span>`
@@ -643,7 +650,8 @@
           <textarea id="q-text" maxlength="1000" required placeholder="Savolni yozing...">${q ? esc(q.text) : ''}</textarea></label>
 
         <label class="field time-field"><span>Javob berish vaqti (soniya)</span>
-          <input type="number" id="q-time" min="5" max="300" step="1" value="${q && q.time_limit ? q.time_limit : 20}" /></label>
+          <input type="number" id="q-time" min="5" step="1" value="${q && q.time_limit ? q.time_limit : 2000}" />
+          <small class="muted" id="q-time-hint"></small></label>
         <div class="field"><span>Media — video yoki rasm (xodimga bitta ekranda galereya bo'lib ko'rinadi, bosganda kattalashadi)</span></div>
         <div id="ed-videos" class="ed-videos"></div>
         <div class="ed-video-actions">
@@ -927,6 +935,9 @@
         input.click();
       });
     }
+    const timeHint = () => { $('q-time-hint').textContent = '= ' + fmtClock(Number($('q-time').value) || 0) + ' (daqiqa:soniya)'; };
+    $('q-time').addEventListener('input', timeHint);
+    timeHint();
     $('q-form').addEventListener('submit', (e) => {
       e.preventDefault();
       saveQuestion(q);
@@ -956,7 +967,7 @@
         ? { file: v.file, name: v.name || null, cover: v.cover_file || null }
         : { url: v.url, name: v.name || null, cover: v.cover_file || null }
     );
-    const time_limit = Number($('q-time').value) || 20;
+    const time_limit = Number($('q-time').value) || 2000;
 
     const save = $('q-save');
     save.disabled = true;
@@ -1071,7 +1082,7 @@
         const score = dt
           ? dt.timed_out
             ? `<div class="pd-score late">⏱ Vaqt tugadi · 0 ball</div>`
-            : `<div class="pd-score">⚡ ${fmtSec(dt.time_ms)} / ${q.time_limit} s · tezlik +${fmtPts(dt.time_points)} · javob +${fmtPts(dt.cat_points)} = <b>${fmtPts(dt.points)} ball</b></div>`
+            : `<div class="pd-score">⚡ ${fmtSec(dt.time_ms)} / ${fmtClock(q.time_limit)} · tezlik +${fmtPts(dt.time_points)} · javob +${fmtPts(dt.cat_points)} = <b>${fmtPts(dt.points)} ball</b></div>`
           : '';
         return `<div class="pd-q ${cls}"><div class="qt">${q.number}. ${esc(q.text)} ${
           !q.answered ? '<span class="badge prog">Javob berilmagan</span>' : !q.has_correct ? '' : q.correct ? '✅' : '❌'

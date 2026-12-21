@@ -121,6 +121,12 @@ CREATE TABLE IF NOT EXISTS question_starts (
   PRIMARY KEY (participant_id, question_id)
 );`);
 
+// Barcha viktorina savollariga standart vaqt — 2000 soniya (bir marta)
+if (!db.prepare("SELECT 1 FROM settings WHERE key = 'time_2000'").get()) {
+  db.exec('UPDATE questions SET time_limit = 2000');
+  db.prepare("INSERT INTO settings (key, value) VALUES ('time_2000', '1')").run();
+}
+
 // --- Sovg'ali o'yin: to'g'ri javobli alohida savollar (viktorinadan oldin) ---
 db.exec(`
 CREATE TABLE IF NOT EXISTS prize_questions (
@@ -208,7 +214,7 @@ db.transaction(() => {
     db.prepare("INSERT INTO settings (key, value) VALUES ('seeded_goals', '1')").run();
   }
   if (!db.prepare("SELECT id FROM questions WHERE kind = 'main'").get()) {
-    db.prepare("INSERT INTO questions (text, position, kind) VALUES (?, 0, 'main')").run(
+    db.prepare("INSERT INTO questions (text, position, kind, time_limit) VALUES (?, 0, 'main', 2000)").run(
       "Kelajakdagi 10 yilda o'zingizni qanday xodim sifatida ko'rasiz?"
     );
   }
