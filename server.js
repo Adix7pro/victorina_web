@@ -538,6 +538,182 @@ app.get('/api/me', participantAuth, (req, res) => {
   res.json({ participant: progressOf(req.participant) });
 });
 
+// ---------- Sovg'ali o'yin (viktorinadan oldin, to'g'ri javobli savollar) ----------
+const prizeStmt = {
+  questions: db.prepare('SELECT * FROM prize_questions ORDER BY position, id'),
+  question: db.prepare('SELECT * FROM prize_questions WHERE id = ?'),
+  options: db.prepare('SELECT * FROM prize_options ORDER BY question_id, position, id'),
+  optionsOf: db.prepare('SELECT * FROM prize_options WHERE question_id = ? ORDER BY position, id'),
+  answersOf: db.prepare('SELECT * FROM prize_answers WHERE participant_id = ?'),
+  answersAll: db.prepare('SELECT * FROM prize_answers'),
+  count: db.prepare('SELECT COUNT(*) AS n FROM prize_questions'),
+};
+function loadPrize(forAdmin) {
+  const qs = prizeStmt.questions.all();
+  const byQ = new Map(qs.map((q) => [q.id, []]));
+  for (const o of prizeStmt.options.all()) {
+    const l = byQ.get(o.question_id);
+    if (l) l.push(forAdmin ? { id: o.id, text: o.text, is_correct: !!o.is_correct } : { id: o.id, text: o.text });
+  }
+  return qs.map((q, i) => ({ id: q.id, number: i + 1, text: q.text, options: byQ.get(q.id) }));
+}
+function prizeStateOf(p) {
+  const total = prizeStmt.count.get().n;
+  const qids = new Set(prizeStmt.questions.all().map((q) => q.id));
+  const ans = prizeStmt.answersOf.all(p.id).filter((a) => qids.has(a.question_id));
+  return { total, answered: ans.length, done: total === 0 || ans.length >= total };
+}
+// Viktorinani yakunlamagan va sovg'ali o'yinni tugatmagan xodim avval sovg'ali o'yinga javob beradi
+function prizePending(p) {
+  return !p.completed_at && !prizeStateOf(p).done;
+}
+
+app.get('/api/prize', participantAuth, (req, res) => {
+  const p = req.participant;
+  const seed = p.id * 31337 + 11;
+  const questions = seededShuffle(loadPrize(false), seed).map((q) => ({
+    ...q,
+    options: seededShuffle(q.options, seed + q.id * 97),
+  }));
+  const answers = {};
+  for (const a of prizeStmt.answersOf.all(p.id)) answers[a.question_id] = a.option_id;
+  res.json({ questions, answers, ...prizeStateOf(p), completed: !!p.completed_at });
+});
+
+app.post('/api/prize/answer', participantAuth, (req, res) => {
+  const p = req.participant;
+  const q = prizeStmt.question.get(Number(req.body.question_id));
+  if (!q) return res.status(404).json({ error: 'Savol topilmadi.' });
+  const opt = prizeStmt.optionsOf.all(q.id).find((o) => o.id === Number(req.body.option_id));
+  if (!opt) return res.status(400).json({ error: 'Javobni tanlang.' });
+  // Javob bir marta beriladi
+  db.prepare(
+    `INSERT OR IGNORE INTO prize_answers (participant_id, question_id, option_id, is_correct, answered_ms)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(p.id, q.id, opt.id, opt.is_correct ? 1 : 0, Date.now());
+  notifyAdmins('prize', { participant_id: p.id });
+  res.json({ ok: true, ...prizeStateOf(p) });
+});
+
+function buildPrize() {
+  const qs = loadPrize(true);
+  const qids = new Set(qs.map((q) => q.id));
+  const optInfo = new Map();
+  qs.forEach((q) => q.options.forEach((o) => optInfo.set(o.id, o)));
+  const byP = new Map();
+  for (const a of prizeStmt.answersAll.all()) {
+    if (!qids.has(a.question_id)) continue;
+    if (!byP.has(a.participant_id)) byP.set(a.participant_id, []);
+    byP.get(a.participant_id).push(a);
+  }
+  const participants = stmt.participants.all();
+  const rows = participants
+    .filter((p) => byP.has(p.id))
+    .map((p) => {
+      const list = byP.get(p.id);
+      const cells = qs.map((q) => {
+        const a = list.find((x) => x.question_id === q.id);
+        if (!a) return null;
+        const o = optInfo.get(a.option_id);
+        return { text: o ? o.text : '—', correct: !!a.is_correct, at_ms: a.answered_ms };
+      });
+      const done = qs.length > 0 && list.length >= qs.length;
+      return {
+        id: p.id,
+        name: p.first_name + ' ' + p.last_name,
+        answered: list.length,
+        correct: list.filter((a) => a.is_correct).length,
+        done,
+        done_ms: done ? Math.max(...list.map((a) => a.answered_ms)) : null,
+        last_ms: Math.max(...list.map((a) => a.answered_ms)),
+        cells,
+      };
+    });
+  // Yakunlaganlar: to'g'ri javoblar soni bo'yicha guruh, ichida — kim ertaroq tugatgan bo'lsa yuqorida
+  const groups = [];
+  for (let k = qs.length; k >= 0; k--) {
+    groups.push({
+      correct: k,
+      people: rows.filter((r) => r.done && r.correct === k).sort((a, b) => a.done_ms - b.done_ms),
+    });
+  }
+  const done = rows.filter((r) => r.done);
+  return {
+    questions: qs,
+    rows: rows.sort((a, b) => b.last_ms - a.last_ms),
+    groups,
+    totals: {
+      participants: participants.length,
+      started: rows.length,
+      done: done.length,
+      in_progress: rows.length - done.length,
+      perfect: done.filter((r) => r.correct === qs.length).length,
+      questions: qs.length,
+    },
+  };
+}
+
+function parsePrizeInput(body) {
+  const text = String((body && body.text) || '').trim().slice(0, 1000);
+  if (!text) return { error: 'Savol matnini kiriting.' };
+  const raw = Array.isArray(body.options) ? body.options : [];
+  const options = raw
+    .map((o) => ({ id: Number(o && o.id) || null, text: String((o && o.text) || '').trim().slice(0, 500), is_correct: !!(o && o.is_correct) }))
+    .filter((o) => o.text)
+    .slice(0, 8);
+  if (options.length < 2) return { error: 'Kamida 2 ta variant kiriting.' };
+  const ci = options.findIndex((o) => o.is_correct);
+  options.forEach((o, i) => { o.is_correct = i === (ci < 0 ? 0 : ci); });
+  return { text, options };
+}
+const savePrizeQuestion = db.transaction((qid, data) => {
+  db.prepare('UPDATE prize_questions SET text = ? WHERE id = ?').run(data.text, qid);
+  const existing = new Set(prizeStmt.optionsOf.all(qid).map((o) => o.id));
+  const keep = new Set();
+  data.options.forEach((o, i) => {
+    if (o.id && existing.has(o.id)) {
+      db.prepare('UPDATE prize_options SET text = ?, is_correct = ?, position = ? WHERE id = ?').run(o.text, o.is_correct ? 1 : 0, i, o.id);
+      keep.add(o.id);
+    } else {
+      keep.add(
+        db.prepare('INSERT INTO prize_options (question_id, text, is_correct, position) VALUES (?, ?, ?, ?)')
+          .run(qid, o.text, o.is_correct ? 1 : 0, i).lastInsertRowid
+      );
+    }
+  });
+  for (const id of existing) if (!keep.has(id)) db.prepare('DELETE FROM prize_options WHERE id = ?').run(id);
+  // To'g'ri javob o'zgargan bo'lsa — berilgan javoblar qayta baholanadi
+  db.prepare(
+    `UPDATE prize_answers SET is_correct = COALESCE((SELECT is_correct FROM prize_options o WHERE o.id = prize_answers.option_id), 0)
+     WHERE question_id = ?`
+  ).run(qid);
+});
+
+app.get('/api/admin/prize', adminAuth, (req, res) => res.json(buildPrize()));
+app.post('/api/admin/prize/questions', adminAuth, (req, res) => {
+  const data = parsePrizeInput(req.body || {});
+  if (data.error) return res.status(400).json({ error: data.error });
+  const pos = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM prize_questions').get().p;
+  const id = db.prepare('INSERT INTO prize_questions (text, position) VALUES (?, ?)').run(data.text, pos).lastInsertRowid;
+  savePrizeQuestion(id, data);
+  notifyAdmins('prize');
+  res.json({ ok: true, id });
+});
+app.put('/api/admin/prize/questions/:id', adminAuth, (req, res) => {
+  const q = prizeStmt.question.get(Number(req.params.id));
+  if (!q) return res.status(404).json({ error: 'Savol topilmadi.' });
+  const data = parsePrizeInput(req.body || {});
+  if (data.error) return res.status(400).json({ error: data.error });
+  savePrizeQuestion(q.id, data);
+  notifyAdmins('prize');
+  res.json({ ok: true });
+});
+app.delete('/api/admin/prize/questions/:id', adminAuth, (req, res) => {
+  db.prepare('DELETE FROM prize_questions WHERE id = ?').run(Number(req.params.id));
+  notifyAdmins('prize');
+  res.json({ ok: true });
+});
+
 // ---------- Taymer va ball (Kahoot uslubi) ----------
 // Tezlik bali: darhol javob — TIME_POINTS_MAX, vaqt oxirida — yarmi, vaqt tugasa — 0.
 // Toifa bali: tanlangan variant toifasining bali (Oddiy xodim 1, Lider 2, Rahbar 3 — Toifalar bo'limida o'zgartiriladi).
@@ -618,7 +794,11 @@ function shuffleForParticipant(q, pid) {
 }
 app.get('/api/quiz', participantAuth, (req, res) => {
   const p = req.participant;
-  const questions = loadQuestions(false).map((q) => shuffleForParticipant(q, p.id));
+  const all = loadQuestions(false).map((q) => shuffleForParticipant(q, p.id));
+  const questions = [
+    ...all.filter((q) => q.kind === 'main'),
+    ...seededShuffle(all.filter((q) => q.kind !== 'main'), p.id * 6151 + 29),
+  ].map((q, i) => ({ ...q, number: i + 1 }));
   const cpm = catPointsMap();
   const answers = {};
   for (const a of stmt.answersOf.all(p.id)) answers[a.question_id] = answerDetail(a, cpm);
@@ -629,7 +809,7 @@ app.get('/api/quiz', participantAuth, (req, res) => {
     const st = startStmt.get.get(p.id, q.id);
     if (st) running[q.id] = Math.max(0, q.time_limit * 1000 - (Date.now() - st.started_ms));
   }
-  res.json({ participant: progressOf(p), questions, answers, running, time_points_max: TIME_POINTS_MAX });
+  res.json({ participant: progressOf(p), questions, answers, running, time_points_max: TIME_POINTS_MAX, prize_pending: prizePending(p) });
 });
 
 function markCompletedIfDone(p) {
@@ -646,6 +826,10 @@ function questionFor(req, res) {
   const p = req.participant;
   if (p.completed_at) {
     res.status(400).json({ error: 'Siz viktorinani yakunlagansiz.' });
+    return null;
+  }
+  if (prizePending(p)) {
+    res.status(409).json({ error: 'Avval sovg\'ali o\'yin savollariga javob bering.', prize: true });
     return null;
   }
   const q = stmt.question.get(Number(req.body.question_id));
@@ -1075,7 +1259,7 @@ app.post('/api/admin/categories/reorder', adminAuth, (req, res) => {
 });
 
 // ---------- Admin: tablo (katta ekran) ----------
-const DISPLAY_MODES = ['overview', 'results', 'leaderboard', 'live', 'question', 'qr'];
+const DISPLAY_MODES = ['overview', 'prize', 'results', 'leaderboard', 'live', 'question', 'qr'];
 function getDisplay() {
   try {
     const row = db.prepare("SELECT value FROM settings WHERE key = 'display'").get();
@@ -1088,6 +1272,7 @@ app.get('/api/admin/display', adminAuth, (req, res) => {
   const display = getDisplay();
   const out = { display, stats: buildStats(), team: TEAM_NAME, url: publicUrl(req) };
   if (display.mode === 'live' || req.query.matrix) out.matrix = buildMatrix();
+  if (display.mode === 'prize' || req.query.prize) out.prize = buildPrize();
   res.json(out);
 });
 app.post('/api/admin/display', adminAuth, (req, res) => {

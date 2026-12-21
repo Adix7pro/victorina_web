@@ -600,3 +600,22 @@ img { max-width: 100%; display: block; }
 }
 /* Variantlar bir xil rangda — rang toifani bildirmasin */
 .answer-zone .option.k0, .answer-zone .option.k1, .answer-zone .option.k2, .answer-zone .option.k3 { background: var(--brand); }
+
+/* ================= Sovg'ali o'yin ================= */
+.prize-badge {
+  margin-left: auto; flex: none; padding: 6px 12px; border-radius: 99px; font-weight: 800; font-size: 13px;
+  background: linear-gradient(135deg, #ffcf3f, #ff9a1f); color: #5a2a00; box-shadow: 0 6px 16px -8px rgba(255, 154, 31, .9);
+}
+.prize .answer-zone .options.prize-options { grid-template-columns: 1fr; max-width: 620px; margin: 0 auto; }
+.prize .answer-zone .option { min-height: 64px; }
+.prize-note { text-align: center; color: #8a8a94; font-size: 13px; font-weight: 600; margin: 14px 0 0; }
+.prize-done { text-align: center; padding: 18px 6px 8px; }
+.prize-done-ic { font-size: 56px; line-height: 1; animation: fbPop .5s cubic-bezier(.2, 1.4, .4, 1); }
+.prize-done h2 { margin: 12px 0 6px; font-size: 24px; }
+.prize-done p { color: #55555e; margin: 0 auto 18px; max-width: 420px; }
+@media (max-width: 520px) {
+  .prize-badge { font-size: 12px; padding: 5px 9px; }
+  .prize .answer-zone .option { min-height: 54px; font-size: 15px; }
+  .prize-done h2 { font-size: 20px; }
+  .prize-done .btn { width: 100%; }
+}

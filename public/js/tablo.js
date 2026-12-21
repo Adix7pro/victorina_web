@@ -159,6 +159,27 @@
     </div>`;
   }
 
+  const clock = (ms) =>
+    ms ? new Date(ms).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '—';
+  function viewPrize(pz) {
+    if (!pz || !pz.questions.length) return '<p class="empty">Sovg\'ali o\'yin savollari yo\'q</p>';
+    const n = pz.questions.length;
+    const cols = pz.groups
+      .filter((g) => g.correct > 0)
+      .map(
+        (g) => `<div class="pz-col${g.correct === n ? ' top' : ''}"><div class="pz-h"><b>${g.correct === n ? '🏆 ' : ''}${g.correct} ta to'g'ri</b><span>${g.people.length}</span></div>
+          <ol>${g.people.length
+            ? g.people.slice(0, 12).map((p, i) => `<li><span class="pr">${i + 1}</span><span class="pn">${esc(p.name)}</span><span class="pt">${clock(p.done_ms)}</span></li>`).join('')
+            : '<li class="muted">—</li>'}</ol></div>`
+      )
+      .join('');
+    const t = pz.totals;
+    return `<div class="big pz-big">
+      <div class="big-q"><span class="num">🎯</span><h1>Sovg'ali o'yin — reyting</h1></div>
+      <div class="big-sub">Qatnashdi: ${t.started} · yakunladi: ${t.done} · hammasini topdi: ${t.perfect}</div>
+      <div class="pz-cols">${cols}</div></div>`;
+  }
+
   function viewLeaderboard(s) {
     return `<div class="big">
       <div class="big-q"><span class="num">🏅</span><h1>Reyting — eng ko'p ball to'plaganlar</h1></div>
@@ -226,6 +247,7 @@
     let html;
     if (m.mode === 'results') html = viewResults(s);
     else if (m.mode === 'leaderboard') html = viewLeaderboard(s);
+    else if (m.mode === 'prize') html = viewPrize(d.prize);
     else if (m.mode === 'live') html = viewLive(d.matrix);
     else if (m.mode === 'question') html = viewQuestion(s, m.question_id);
     else if (m.mode === 'qr') html = viewQr(d.url);

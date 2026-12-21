@@ -35,7 +35,7 @@
   }
 
   function show(view) {
-    ['view-register', 'view-quiz', 'view-done', 'view-wait'].forEach((v) => { $(v).hidden = v !== view; });
+    ['view-register', 'view-prize', 'view-quiz', 'view-done', 'view-wait'].forEach((v) => { $(v).hidden = v !== view; });
     window.scrollTo(0, 0);
   }
   function loading(on) { $('loader').hidden = !on; }
@@ -94,6 +94,7 @@
     state.participant = data.participant;
 
     if (data.participant.completed) return showDone();
+    if (data.prize_pending) return loadPrize();
     if (!state.questions.length) return show('view-wait');
 
     const firstUnanswered = state.questions.findIndex((q) => !state.answers[q.id]);
@@ -102,6 +103,84 @@
     show('view-quiz');
     renderQuestion();
   }
+
+  // ---------- Sovg'ali o'yin ----------
+  let prize = null;
+  async function loadPrize() {
+    const d = await api('/api/prize');
+    prize = { questions: d.questions, answers: d.answers || {}, busy: false };
+    const p = state.participant;
+    $('pz-user').textContent = p ? p.first_name + ' ' + p.last_name : '';
+    show('view-prize');
+    nextPrize();
+  }
+  function nextPrize() {
+    const qs = prize.questions;
+    const idx = qs.findIndex((q) => prize.answers[q.id] == null);
+    const answered = qs.filter((q) => prize.answers[q.id] != null).length;
+    $('pz-bar').style.width = Math.round((answered / Math.max(1, qs.length)) * 100) + '%';
+    $('pz-error').textContent = '';
+    if (idx === -1) {
+      $('pz-play').hidden = true;
+      $('pz-done').hidden = false;
+      return;
+    }
+    $('pz-play').hidden = false;
+    $('pz-done').hidden = true;
+    const q = qs[idx];
+    $('pz-counter').textContent = 'Savol ' + (idx + 1) + '/' + qs.length;
+    $('pz-text').textContent = q.text;
+    const wrap = $('pz-options');
+    wrap.innerHTML = '';
+    q.options.forEach((o, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'option k0';
+      const letter = document.createElement('span');
+      letter.className = 'letter';
+      letter.textContent = LETTERS[i] || i + 1;
+      const t = document.createElement('span');
+      t.className = 'otext';
+      t.textContent = o.text;
+      b.append(letter, t);
+      b.addEventListener('click', () => answerPrize(q, o.id, b));
+      wrap.appendChild(b);
+    });
+  }
+  async function answerPrize(q, optionId, btn) {
+    if (prize.busy) return;
+    prize.busy = true;
+    document.querySelectorAll('#pz-options .option').forEach((b) => {
+      b.disabled = true;
+      b.classList.toggle('selected', b === btn);
+      b.classList.toggle('dim', b !== btn);
+    });
+    try {
+      await api('/api/prize/answer', { method: 'POST', body: { question_id: q.id, option_id: optionId } });
+      prize.answers[q.id] = optionId;
+      await new Promise((r) => setTimeout(r, 450));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      nextPrize();
+    } catch (e) {
+      if (e.status === 401) { store.clear(); location.reload(); return; }
+      $('pz-error').textContent = e.message;
+      document.querySelectorAll('#pz-options .option').forEach((b) => { b.disabled = false; b.classList.remove('dim', 'selected'); });
+    } finally {
+      prize.busy = false;
+    }
+  }
+  $('pz-next').addEventListener('click', async () => {
+    $('pz-next').disabled = true;
+    loading(true);
+    try {
+      await loadQuiz();
+    } catch (e) {
+      $('pz-error').textContent = e.message;
+    } finally {
+      $('pz-next').disabled = false;
+      loading(false);
+    }
+  });
 
   function youtubeId(url) {
     const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([\w-]{11})/);
@@ -458,6 +537,7 @@
     if (e.status === 401) { store.clear(); location.reload(); return; }
     if (e.data && e.data.participant && e.data.participant.completed) return showDone();
     if (/yakunlagansiz/.test(e.message)) return showDone();
+    if (e.data && e.data.prize) return loadPrize();
     $('quiz-error').textContent = e.message;
   }
 

@@ -35,6 +35,7 @@
       </div>
       <nav class="tabs" id="tabs">
         <button data-tab="stats" class="active">📊 <span>Statistika</span></button>
+        <button data-tab="prize">🎯 <span>Sovg'ali o'yin</span></button>
         <button data-tab="questions">❓ <span>Savollar</span></button>
         <button data-tab="categories">🏷️ <span>Toifalar</span></button>
         <button data-tab="participants">👥 <span>Ishtirokchilar</span></button>
@@ -68,6 +69,23 @@
       </section>
 
       <!-- Savollar -->
+      <section id="tab-prize" class="tab" hidden>
+        <div class="tab-head">
+          <h2>🎯 Sovg'ali o'yin</h2>
+          <button class="btn btn-primary" id="pz-add">+ Savol qo'shish</button>
+        </div>
+        <p class="muted small">Ro'yxatdan o'tgach xodim avval shu savollarga javob beradi (savollar va variantlar aralash tartibda),
+          keyin viktorina boshlanadi. Natijalar bu yerda darhol, real vaqtda ko'rinadi.</p>
+        <div class="cards" id="pz-cards"></div>
+        <h3 class="tb-h">Reyting — to'g'ri javoblar soni, ichida kim ertaroq tugatgan</h3>
+        <div class="pz-groups" id="pz-groups"></div>
+        <h3 class="tb-h">Kim nimani belgiladi</h3>
+        <div class="table-wrap m-wrap"><table class="pz-table" id="pz-table"></table></div>
+        <p class="empty" id="pz-empty" hidden>Hali hech kim javob bermagan</p>
+        <h3 class="tb-h">Savollar</h3>
+        <div class="question-list" id="pz-qlist"></div>
+      </section>
+
       <section id="tab-questions" class="tab" hidden>
         <div class="tab-head">
           <h2>Savollar <small id="q-count"></small></h2>

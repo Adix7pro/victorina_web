@@ -121,6 +121,41 @@ CREATE TABLE IF NOT EXISTS question_starts (
   PRIMARY KEY (participant_id, question_id)
 );`);
 
+// --- Sovg'ali o'yin: to'g'ri javobli alohida savollar (viktorinadan oldin) ---
+db.exec(`
+CREATE TABLE IF NOT EXISTS prize_questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS prize_options (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  question_id INTEGER NOT NULL REFERENCES prize_questions(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  is_correct INTEGER NOT NULL DEFAULT 0,
+  position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS prize_answers (
+  participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+  question_id    INTEGER NOT NULL REFERENCES prize_questions(id) ON DELETE CASCADE,
+  option_id      INTEGER REFERENCES prize_options(id) ON DELETE SET NULL,
+  is_correct     INTEGER NOT NULL DEFAULT 0,
+  answered_ms    INTEGER NOT NULL,
+  PRIMARY KEY (participant_id, question_id)
+);`);
+if (!db.prepare("SELECT 1 FROM settings WHERE key = 'seeded_prize'").get()) {
+  db.transaction(() => {
+    const qid = db.prepare('INSERT INTO prize_questions (text, position) VALUES (?, 1)').run(
+      'Ўзбекистон Республикаси Давлат герби қачон қабул қилинган?'
+    ).lastInsertRowid;
+    const ins = db.prepare('INSERT INTO prize_options (question_id, text, is_correct, position) VALUES (?, ?, ?, ?)');
+    ins.run(qid, '1992 йил 2 июль куни қабул қилинган', 1, 0);
+    ins.run(qid, '1991-yil 18-noyabrda', 0, 1);
+    ins.run(qid, '1992 йил 10 декабрда', 0, 2);
+    db.prepare("INSERT INTO settings (key, value) VALUES ('seeded_prize', '1')").run();
+  })();
+}
+
 // To'g'ri/xato javob tushunchasi yo'q — barcha variantlar teng
 db.exec('UPDATE options SET is_correct = 0 WHERE is_correct <> 0');
 const catCols = db.prepare('PRAGMA table_info(categories)').all().map((c) => c.name);

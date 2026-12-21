@@ -67,6 +67,35 @@
     </div>
   </section>
 
+  <!-- ========== 1.5. Sovg'ali o'yin ========== -->
+  <section id="view-prize" class="view quiz prize" hidden>
+    <div class="deco" aria-hidden="true">
+      <span class="d d1">🎁</span><span class="d d2">⭐</span><span class="d d3">🎉</span>
+      <span class="d d4">🏆</span><span class="d d5">🎁</span><span class="d d6">✨</span>
+    </div>
+    <div class="quiz-card">
+      <div class="progress"><div class="progress-bar" id="pz-bar"></div></div>
+      <div class="quiz-head">
+        <img src="/img/logo.png" alt="Uyda" class="quiz-logo" />
+        <div class="quiz-user" id="pz-user"></div>
+        <div class="prize-badge">🎁 Sovg'ali o'yin</div>
+      </div>
+      <div id="pz-play">
+        <p class="q-counter" id="pz-counter">Savol 1/3</p>
+        <h2 class="q-text" id="pz-text"></h2>
+        <div class="answer-zone open"><div class="options prize-options" id="pz-options" role="group"></div></div>
+        <p class="form-error" id="pz-error" role="alert"></p>
+        <p class="prize-note">To'g'ri va tez javob bering — g'oliblar shu bo'yicha aniqlanadi.</p>
+      </div>
+      <div id="pz-done" class="prize-done" hidden>
+        <div class="prize-done-ic">🎉</div>
+        <h2>Sovg'ali o'yin yakunlandi!</h2>
+        <p>Javoblaringiz qabul qilindi. Endi viktorina savollari boshlanadi — har bir savolga vaqt beriladi.</p>
+        <button type="button" class="btn btn-primary btn-lg" id="pz-next">Viktorinani boshlash →</button>
+      </div>
+    </div>
+  </section>
+
   <!-- ========== 2. Savollar ========== -->
   <section id="view-quiz" class="view quiz" hidden>
     <div class="deco" aria-hidden="true">

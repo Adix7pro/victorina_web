@@ -192,3 +192,18 @@ body {
   .donut { width: 8em; height: 8em; }
 }
 .dash > *, .live-view > .live-head { flex: none; }
+
+/* Sovg'ali o'yin reytingi */
+.pz-big { justify-content: flex-start; padding-top: 1vw; }
+.pz-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); gap: 1em; margin-top: 1em; font-size: .8em; }
+.pz-col { background: #fff; border-radius: 1em; padding: .9em 1em; box-shadow: 0 1em 2.4em -2em rgba(255, 80, 0, .5); min-width: 0; }
+.pz-col.top { background: linear-gradient(180deg, #fff6d0, #fff 55%); box-shadow: 0 1em 2.6em -1.6em rgba(245, 184, 0, .9); }
+.pz-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: .6em; font-size: 1.1em; }
+.pz-h span { color: var(--muted); font-weight: 800; }
+.pz-col ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .4em; }
+.pz-col li { display: flex; align-items: center; gap: .6em; padding: .4em .5em; border-radius: .6em; background: #faf6f3; min-width: 0; }
+.pr { flex: none; width: 1.6em; height: 1.6em; border-radius: .45em; background: var(--brand); color: #fff; font-weight: 800; display: grid; place-items: center; font-size: .85em; }
+.pz-col.top li:nth-child(-n+3) .pr { background: #f5b800; color: #4a2c00; }
+.pn { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt { flex: none; font-weight: 800; color: #55555e; font-variant-numeric: tabular-nums; }
+@media (max-width: 800px) { .pz-cols { grid-template-columns: 1fr; font-size: 14px; } }

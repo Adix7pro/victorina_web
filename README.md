@@ -18,6 +18,11 @@ Jamoa uchun video-viktorina sayti.
 
 ## Viktorina qanday ishlaydi
 
+- **🎯 Sovg'ali o'yin** — ro'yxatdan o'tgach xodim avval to'g'ri javobli savollarga javob beradi (savollar va variantlar
+  aralash tartibda), keyin viktorina boshlanadi. Admin paneldagi **🎯 Sovg'ali o'yin** bo'limida savollar qo'shiladi va
+  natijalar real vaqtda ko'rinadi: kim nimani belgiladi, 3/2/1 ta to'g'ri topganlar ro'yxati — oxirgi javob soati bo'yicha
+  (kim ertaroq tugatgan bo'lsa yuqorida). Tabloda ham "Sovg'ali o'yin reytingi" rejimi bor.
+- **Viktorina savollari** ham har bir xodimga aralash tartibda chiqadi (1-savol "Kelajakdagi 10 yilda…" doim birinchi).
 - **Toifalar** (Oddiy xodim, Lider, Rahbar) — nomi va natija matni admin paneldagi **🏷️ Toifalar** bo'limida tahrirlanadi.
 - **1-savol** — "Kelajakdagi 10 yilda…": variantlar 3 ta rasm, tagida "1-xodim, 2-xodim, 3-xodim" (toifa nomi xodimga ko'rinmaydi).
   Rasmlar Savollar → 1-savol → Tahrirlash orqali yuklanadi.

@@ -131,6 +131,7 @@
     else if (current === 'categories' && type === 'questions' && !catDirty()) loadCategories();
     else if (current === 'tablo') loadTablo();
     else if (current === 'matrix') loadMatrix();
+    else if (current === 'prize') loadPrizeTab();
   }
 
   // ---------- Tablar ----------
@@ -140,7 +141,7 @@
   });
 
   function switchTab(tab) {
-    if (!['stats', 'questions', 'categories', 'participants', 'matrix', 'draw', 'qr', 'tablo'].includes(tab)) tab = 'stats';
+    if (!['stats', 'prize', 'questions', 'categories', 'participants', 'matrix', 'draw', 'qr', 'tablo'].includes(tab)) tab = 'stats';
     current = tab;
     try { localStorage.setItem('uyda_admin_tab', tab); } catch (e) { /* ignore */ }
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
@@ -153,6 +154,7 @@
     if (tab === 'categories') loadCategories();
     if (tab === 'tablo') loadTablo();
     if (tab === 'matrix') loadMatrix();
+    if (tab === 'prize') loadPrizeTab();
   }
 
   function fullscreen(el) {
@@ -1113,6 +1115,142 @@
     });
   }
 
+  // ---------- Sovg'ali o'yin ----------
+  let prizeData = null;
+  const clock = (ms) =>
+    ms ? new Date(ms).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '—';
+  async function loadPrizeTab() {
+    try { prizeData = await api('/api/admin/prize'); } catch (e) { return; }
+    renderPrize();
+  }
+  function renderPrize() {
+    const d = prizeData;
+    if (!d) return;
+    const t = d.totals;
+    $('pz-cards').innerHTML =
+      card('Qatnashdi', t.started, true) +
+      card('Yakunladi', t.done, false) +
+      card('Jarayonda', t.in_progress, false) +
+      card('Hammasi to\'g\'ri 🏆', t.perfect, false) +
+      card('Savollar', t.questions, false);
+
+    // Guruhlar: N ta to'g'ri — tugatgan vaqti bo'yicha (ertaroq — yuqorida)
+    $('pz-groups').innerHTML = d.questions.length
+      ? d.groups
+          .filter((g) => g.correct > 0 || g.people.length)
+          .map(
+            (g) => `<div class="pz-group${g.correct === d.questions.length ? ' top' : ''}">
+              <div class="pz-group-h"><b>${g.correct === d.questions.length ? '🏆 ' : ''}${g.correct} ta to'g'ri</b><span>${g.people.length} kishi</span></div>
+              ${g.people.length
+                ? `<ol class="pz-list">${g.people
+                    .map((p, i) => `<li data-pid="${p.id}"><span class="pz-rank">${i + 1}</span><span class="pz-name">${esc(p.name)}</span><span class="pz-time" title="Oxirgi javob vaqti">🕒 ${clock(p.done_ms)}</span></li>`)
+                    .join('')}</ol>`
+                : '<p class="muted small pz-empty">Hali yo\'q</p>'}
+            </div>`
+          )
+          .join('')
+      : '';
+
+    // Jonli jadval: kim nimani belgiladi
+    const head = `<thead><tr><th>Xodim</th>${d.questions.map((q) => `<th title="${esc(q.text)}">${q.number}-savol</th>`).join('')}<th>To'g'ri</th><th>Vaqt</th></tr></thead>`;
+    const body = d.rows
+      .map(
+        (r) => `<tr data-pid="${r.id}"><td class="pz-n"><b>${esc(r.name)}</b>${r.done ? '' : ' <span class="badge prog">jarayonda</span>'}</td>${r.cells
+          .map((c) =>
+            c
+              ? `<td><span class="pz-cell ${c.correct ? 'ok' : 'bad'}" title="${clock(c.at_ms)}">${c.correct ? '✅' : '❌'} ${esc(c.text)}</span></td>`
+              : '<td><span class="pz-cell wait">…</span></td>'
+          )
+          .join('')}<td class="pz-c"><b>${r.correct}/${d.questions.length}</b></td><td class="pz-t">${clock(r.done_ms || r.last_ms)}</td></tr>`
+      )
+      .join('');
+    $('pz-table').innerHTML = head + '<tbody>' + body + '</tbody>';
+    $('pz-empty').hidden = d.rows.length > 0;
+
+    // Savollar ro'yxati
+    $('pz-qlist').innerHTML = d.questions.length
+      ? d.questions
+          .map(
+            (q) => `<div class="qi" data-pq="${q.id}"><div class="qi-order"><span class="num">${q.number}</span></div>
+              <div class="qi-body"><div class="qi-text">${esc(q.text)}</div>
+              <div class="qi-opts">${q.options.map((o, i) => `<span class="${o.is_correct ? 'ok' : ''}">${LETTERS[i] || i + 1}. ${esc(o.text)}${o.is_correct ? ' ✓' : ''}</span>`).join('')}</div></div>
+              <div class="qi-actions"><button class="btn btn-ghost btn-sm" data-pact="edit">✎ Tahrirlash</button>
+              <button class="btn btn-danger btn-sm" data-pact="del">🗑 O'chirish</button></div></div>`
+          )
+          .join('')
+      : '<div class="sq"><p class="muted">Hali savol yo\'q. "+ Savol qo\'shish" tugmasini bosing.</p></div>';
+  }
+
+  function prizeOptRow(o, i) {
+    return `<div class="pz-opt">
+      <label class="pz-radio" title="To'g'ri javob"><input type="radio" name="pz-correct" value="${i}" ${o && o.is_correct ? 'checked' : ''} /></label>
+      <input class="pz-otext" data-id="${o && o.id ? o.id : ''}" maxlength="500" placeholder="Variant" value="${o ? esc(o.text) : ''}" />
+      <button type="button" class="icon-btn" data-pdel title="O'chirish">✕</button></div>`;
+  }
+  function openPrizeEditor(q) {
+    const opts = q ? q.options : [{ is_correct: true }, null, null];
+    openModal(`
+      <h3>${q ? 'Sovg\'ali o\'yin savolini tahrirlash' : 'Sovg\'ali o\'yin — yangi savol'}</h3>
+      <form id="pz-form">
+        <label class="field"><span>Savol matni</span><textarea id="pz-qtext" maxlength="1000" required>${q ? esc(q.text) : ''}</textarea></label>
+        <div class="field"><span>Variantlar — to'g'ri javob yonidagi doirachani belgilang (yashil bo'ladi). Xodimga aralash tartibda chiqadi</span></div>
+        <div id="pz-opts">${opts.map(prizeOptRow).join('')}</div>
+        <button type="button" class="btn btn-ghost btn-sm" id="pz-addopt">+ Variant qo'shish</button>
+        <p class="form-error" id="pz-ferr"></p>
+        <div class="modal-actions"><button type="submit" class="btn btn-primary" id="pz-save">Saqlash</button></div>
+      </form>`);
+    const renum = () => document.querySelectorAll('#pz-opts .pz-opt input[type=radio]').forEach((r, i) => { r.value = i; });
+    $('pz-addopt').addEventListener('click', () => {
+      $('pz-opts').insertAdjacentHTML('beforeend', prizeOptRow(null, 0));
+      renum();
+    });
+    $('pz-opts').addEventListener('click', (e) => {
+      if (!e.target.closest('[data-pdel]')) return;
+      if (document.querySelectorAll('#pz-opts .pz-opt').length <= 2) return toast('Kamida 2 ta variant kerak', true);
+      e.target.closest('.pz-opt').remove();
+      renum();
+    });
+    $('pz-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const rows = [...document.querySelectorAll('#pz-opts .pz-opt')];
+      const options = rows
+        .map((r) => ({
+          id: Number(r.querySelector('.pz-otext').dataset.id) || null,
+          text: r.querySelector('.pz-otext').value.trim(),
+          is_correct: r.querySelector('input[type=radio]').checked,
+        }))
+        .filter((o) => o.text);
+      const text = $('pz-qtext').value.trim();
+      if (!text) return ($('pz-ferr').textContent = 'Savol matnini kiriting.');
+      if (options.length < 2) return ($('pz-ferr').textContent = 'Kamida 2 ta variant kiriting.');
+      if (!options.some((o) => o.is_correct)) return ($('pz-ferr').textContent = 'To\'g\'ri javobni belgilang.');
+      $('pz-save').disabled = true;
+      try {
+        await api(q ? '/api/admin/prize/questions/' + q.id : '/api/admin/prize/questions', { method: q ? 'PUT' : 'POST', body: { text, options } });
+        closeModal();
+        toast('Saqlandi ✓');
+        loadPrizeTab();
+      } catch (err) {
+        $('pz-ferr').textContent = err.message;
+        $('pz-save').disabled = false;
+      }
+    });
+  }
+  $('pz-add').addEventListener('click', () => openPrizeEditor(null));
+  $('pz-qlist').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-pact]');
+    if (!b) return;
+    const id = Number(b.closest('[data-pq]').dataset.pq);
+    const q = prizeData.questions.find((x) => x.id === id);
+    if (b.dataset.pact === 'edit') return openPrizeEditor(q);
+    if (!confirm('Savol va unga berilgan javoblar o\'chiriladi. Davom etasizmi?')) return;
+    try {
+      await api('/api/admin/prize/questions/' + id, { method: 'DELETE' });
+      toast('O\'chirildi');
+      loadPrizeTab();
+    } catch (err) { toast(err.message, true); }
+  });
+
   // ---------- Javoblar jadvali ----------
   let matrix = null;
   async function loadMatrix() {
@@ -1451,6 +1589,7 @@
     const st = d.stats;
     $('tablo-modes').innerHTML =
       btn('overview', null, '📊 Umumiy statistika', `Barcha savollar · ${st.totals.participants} ishtirokchi`) +
+      btn('prize', null, '🎯 Sovg\'ali o\'yin reytingi', '3/2/1 ta to\'g\'ri topganlar, vaqt bo\'yicha') +
       btn('results', null, '🏆 Natijalar (toifalar)', `${st.totals.completed} kishi yakunlagan`) +
       btn('leaderboard', null, '🏅 Reyting', 'Eng ko\'p ball to\'plagan xodimlar') +
       btn('live', null, '👀 Jonli kuzatuv', 'Har bir xodim qaysi javobni belgilagani') +
