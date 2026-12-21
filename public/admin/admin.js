@@ -1081,7 +1081,9 @@
         const dt = q.detail;
         const score = dt
           ? dt.timed_out
-            ? `<div class="pd-score late">⏱ Vaqt tugadi · 0 ball</div>`
+            ? dt.option_ids.length
+              ? `<div class="pd-score late">⏱ Vaqt tugagach javob berdi · tezlik +0 · javob +${fmtPts(dt.cat_points)} = <b>${fmtPts(dt.points)} ball</b></div>`
+              : `<div class="pd-score late">⏱ Vaqt tugadi · 0 ball</div>`
             : `<div class="pd-score">⚡ ${fmtSec(dt.time_ms)} / ${fmtClock(q.time_limit)} · tezlik +${fmtPts(dt.time_points)} · javob +${fmtPts(dt.cat_points)} = <b>${fmtPts(dt.points)} ball</b></div>`
           : '';
         return `<div class="pd-q ${cls}"><div class="qt">${q.number}. ${esc(q.text)} ${
@@ -1290,7 +1292,7 @@
             if (c.state === 'running') return '<td class="m-c running" title="Hozir javob bermoqda">…</td>';
             if (c.state === 'timeout') return '<td class="m-c timeout" title="Vaqt tugadi">⏱<small>0</small></td>';
             return `<td class="m-c" style="--c:${c.category ? esc(c.category.color) : '#8a8a94'}" title="${esc(c.text || '')}${c.category ? ' — ' + esc(c.category.name) : ''}">
-              <b>${esc(c.letter || '?')}</b><small>+${fmtPts(c.points)} · ${fmtSec(c.time_ms)}</small></td>`;
+              <b>${esc(c.letter || '?')}${c.state === 'late' ? ' ⏱' : ''}</b><small>+${fmtPts(c.points)} · ${c.state === 'late' ? 'kech' : fmtSec(c.time_ms)}</small></td>`;
           })
           .join('');
         return `<tr data-pid="${r.id}"><td class="m-name"><b>${esc(r.full_name)}</b>${r.completed ? ' ✅' : ''}</td>${cells}

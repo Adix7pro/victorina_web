@@ -341,7 +341,7 @@
       $('timer').classList.toggle('warn', left <= 10000);
       if (left <= 0) {
         stopTimer();
-        submit(q, null);
+        timeUp(q);
       }
     };
     tick();
@@ -376,6 +376,7 @@
     $('quiz-error').textContent = '';
     $('feedback').hidden = true;
     $('timer').hidden = true;
+    $('timer').classList.remove('over', 'warn');
     updateScore();
     renderGallery(q);
 
@@ -463,7 +464,7 @@
 
   function openOptions(q, remaining, limit) {
     $('answer-zone').classList.add('open');
-    if (remaining <= 0) return submit(q, null);
+    if (remaining <= 0) return timeUp(q);
     startTimer(q, remaining, limit);
   }
 
@@ -516,6 +517,20 @@
     }
   }
 
+  // Vaqt tugadi: variantlar ochiq qoladi, javob berish mumkin — faqat tezlik bali berilmaydi
+  function timeUp(q) {
+    stopTimer();
+    if (state.answers[q.id]) return;
+    $('timer').hidden = false;
+    $('timer').classList.add('warn', 'over');
+    $('timer-num').textContent = fmtClock(0);
+    $('timer-bar').style.width = '0%';
+    const fb = $('feedback');
+    fb.hidden = false;
+    fb.className = 'feedback late-note';
+    fb.innerHTML = '<div class="fb-big">⏱ Vaqt tugadi</div><div class="fb-sub">Javobni baribir belgilang — tezlik bali berilmaydi, javob bali beriladi</div>';
+  }
+
   function showAnswered(q, ans, fresh) {
     stopTimer();
     $('timer').hidden = true;
@@ -530,8 +545,12 @@
     const fb = $('feedback');
     fb.hidden = false;
     fb.className = 'feedback' + (ans.timed_out ? ' late' : '') + (fresh ? ' pop' : '');
-    if (ans.timed_out) {
+    if (ans.timed_out && !(ans.option_ids || []).length) {
       fb.innerHTML = '<div class="fb-big">⏱ Vaqt tugadi</div><div class="fb-sub">Bu savol uchun 0 ball</div>';
+    } else if (ans.timed_out) {
+      fb.innerHTML =
+        '<div class="fb-big">+' + fmtPts(ans.points) + ' ball</div>' +
+        '<div class="fb-sub">⏱ Vaqt tugagan — tezlik: +0 &nbsp;·&nbsp; ✅ Javob: +' + fmtPts(ans.cat_points) + '</div>';
     } else {
       const sec = ans.time_ms != null ? (Math.round(ans.time_ms / 100) / 10).toString().replace('.', ',') : '';
       fb.innerHTML =

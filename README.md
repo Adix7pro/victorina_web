@@ -32,7 +32,7 @@ Jamoa uchun video-viktorina sayti.
 - **Taymer (Kahoot uslubi)** — savol ochilishi bilan taymer
   boshlanadi (vaqt har bir savolda sozlanadi, standart 2000 soniya, cheklov yo'q; xodimga tepada daqiqa:soniya ko'rinadi). Videolar va variantlar har bir xodimga aralash tartibda
   chiqadi: "2-video" kabi variant nomi xodim ekranidagi raqamga avtomatik moslanadi. Variantlar bir xil rangda. Javob bir marta beriladi.
-- **Ball** = tezlik bali (darhol javob — 3, vaqt oxirida — 1,5, vaqt tugasa — 0) + javob toifasining bali
+- **Ball** = tezlik bali (darhol javob — 3, vaqt oxirida — 1,5; vaqt tugagach ham javob berish mumkin, lekin tezlik bali 0) + javob toifasining bali
   (Oddiy xodim 1, Lider 2, Rahbar 3 — **🏷️ Toifalar** bo'limida o'zgartiriladi). Tezlik balining eng kattasini
   `.env` dagi `TIME_POINTS_MAX` bilan o'zgartirish mumkin.
 - **Natija** — xodim qaysi toifaga mos javoblarni ko'proq belgilagani sanaladi va o'sha toifaning natija matni ko'rsatiladi.

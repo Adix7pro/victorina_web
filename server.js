@@ -434,7 +434,7 @@ function buildStats() {
       return {
         name: names.get(a.participant_id) || '?',
         question: qNumber.get(a.question_id),
-        answer: a.timed_out ? '⏱ vaqt tugadi' : ids.map((id) => optText.get(id)).filter(Boolean).join(', '),
+        answer: a.timed_out && !ids.length ? '⏱ vaqt tugadi' : ids.map((id) => optText.get(id)).filter(Boolean).join(', ') + (a.timed_out ? ' (⏱ kech)' : ''),
         correct: set && set.size ? isCorrect(ids, set) : null,
         points: answerDetail(a, ctx.cpm).points,
         time_ms: a.timed_out ? null : a.time_ms,
@@ -755,7 +755,7 @@ function saveAnswer(p, q, ids, timedOut, elapsed) {
   db.prepare(
     `INSERT OR IGNORE INTO answers (participant_id, question_id, option_ids, time_ms, time_points, timed_out)
      VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(p.id, q.id, JSON.stringify(timedOut ? [] : ids), Math.round(Math.min(elapsed, limit)), tp, timedOut ? 1 : 0);
+  ).run(p.id, q.id, JSON.stringify(ids), Math.round(Math.min(elapsed, limit)), tp, timedOut ? 1 : 0);
 }
 
 function seededShuffle(arr, seed) {
@@ -856,11 +856,7 @@ app.post('/api/start', participantAuth, (req, res) => {
   startStmt.ins.run(p.id, q.id, Date.now());
   const started = startStmt.get.get(p.id, q.id).started_ms;
   const remaining = limitOf(q) - (Date.now() - started);
-  if (remaining <= -GRACE_MS) {
-    saveAnswer(p, q, [], true, limitOf(q));
-    notifyAdmins('answer', { participant_id: p.id });
-    return res.json(answerResponse(p, q, { timed_out: true }));
-  }
+  // Vaqt tugagan bo'lsa ham xodim javob beradi — faqat tezlik bali berilmaydi
   notifyAdmins('start', { participant_id: p.id });
   res.json({ ok: true, remaining_ms: Math.max(0, remaining), limit_ms: limitOf(q) });
 });
@@ -878,8 +874,8 @@ app.post('/api/answer', participantAuth, (req, res) => {
   const ids = [...new Set((Array.isArray(req.body.option_ids) ? req.body.option_ids : []).map(Number))].filter((id) =>
     valid.has(id)
   ).slice(0, 1);
-  const timedOut = !!req.body.timeout || elapsed > limitOf(q) + GRACE_MS;
-  if (!timedOut && ids.length === 0) return res.status(400).json({ error: 'Javobni tanlang.' });
+  const timedOut = elapsed > limitOf(q) + GRACE_MS;
+  if (ids.length === 0) return res.status(400).json({ error: 'Javobni tanlang.' });
 
   saveAnswer(p, q, ids, timedOut, elapsed);
   notifyAdmins('answer', { participant_id: p.id });
@@ -1312,7 +1308,7 @@ function buildMatrix() {
       const o = d.option_ids.length ? optInfo.get(d.option_ids[0]) : null;
       const c = o && o.cat ? catById.get(o.cat) : null;
       return {
-        state: d.timed_out ? 'timeout' : 'done',
+        state: d.timed_out ? (d.option_ids.length ? 'late' : 'timeout') : 'done',
         letter: o ? o.letter : null,
         text: o ? o.text : null,
         category: c ? { name: c.name, color: c.color } : null,

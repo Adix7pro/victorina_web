@@ -636,3 +636,8 @@ img { max-width: 100%; display: block; }
 @media (max-height: 500px) and (orientation: landscape) {
   .quiz-card > .timer .timer-num { height: 34px; font-size: 17px; min-width: 66px; }
 }
+
+/* Vaqt tugadi, lekin javob berish mumkin */
+.feedback.late-note { background: linear-gradient(135deg, #d92d20, #f97316); box-shadow: 0 12px 26px -16px rgba(217, 45, 32, .9); }
+.feedback.late-note .fb-big { font-size: 20px; }
+.timer.over .timer-num { animation: none; }

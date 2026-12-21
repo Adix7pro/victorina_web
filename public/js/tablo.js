@@ -218,7 +218,7 @@
           if (!c) return '<td><span class="lc none">—</span></td>';
           if (c.state === 'running') return '<td><span class="lc running">…</span></td>';
           if (c.state === 'timeout') return '<td><span class="lc timeout">⏱</span></td>';
-          return `<td><span class="lc" style="--c:${c.category ? esc(c.category.color) : '#8a8a94'}"><b>${esc(c.letter)}</b><small>+${fmtPts(c.points)}</small></span></td>`;
+          return `<td><span class="lc" style="--c:${c.category ? esc(c.category.color) : '#8a8a94'}"><b>${esc(c.letter)}${c.state === 'late' ? '⏱' : ''}</b><small>+${fmtPts(c.points)}</small></span></td>`;
         })
         .join('')}<td class="lpts">${fmtPts(r.points)}</td></tr>`)
       .join('');
