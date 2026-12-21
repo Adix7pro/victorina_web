@@ -168,7 +168,7 @@ const catCols = db.prepare('PRAGMA table_info(categories)').all().map((c) => c.n
 if (!catCols.includes('goal_text')) db.exec("ALTER TABLE categories ADD COLUMN goal_text TEXT NOT NULL DEFAULT ''");
 if (!catCols.includes('points')) {
   db.exec('ALTER TABLE categories ADD COLUMN points REAL NOT NULL DEFAULT 1');
-  // Oddiy xodim — 1, Lider — 2, Rahbar — 3 (tartib bo'yicha)
+  // Xodim — 1, Lider — 2, Rahbar — 3 (tartib bo'yicha)
   db.prepare('SELECT id FROM categories ORDER BY position, id').all()
     .forEach((c, i) => db.prepare('UPDATE categories SET points = ? WHERE id = ?').run(i + 1, c.id));
 }
@@ -180,7 +180,7 @@ db.transaction(() => {
     if (db.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
       const ins = db.prepare('INSERT INTO categories (name, result_text, position, points) VALUES (?, ?, ?, ?)');
       ins.run(
-        'Oddiy xodim',
+        'Xodim',
         "Siz ishonchli va mas'uliyatli xodimsiz. Topshiriqlarni sifatli bajarasiz va jamoaning mustahkam tayanchisiz. Kelajakda yangi tajribalar sizni yanada yuqoriga olib chiqadi!",
         1,
         1
@@ -202,7 +202,7 @@ db.transaction(() => {
   }
   if (!db.prepare("SELECT value FROM settings WHERE key = 'seeded_goals'").get()) {
     const goals = {
-      'Oddiy xodim':
+      'Xodim':
         "O'z ishingizni mukammal bilish, intizom va mas'uliyat — ishonchli mutaxassisning asosi. Har bir topshiriqni sifatli bajarishga e'tibor bering.",
       Lider:
         "Liderlik — jamoaga yo'l ko'rsatish, tashabbus ko'rsatish va boshqalarni ilhomlantirish. Kichik loyihalarda tashabbusni o'z qo'lingizga olishdan boshlang.",
@@ -212,6 +212,14 @@ db.transaction(() => {
     const upd = db.prepare("UPDATE categories SET goal_text = ? WHERE name = ? AND goal_text = ''");
     for (const [name, text] of Object.entries(goals)) upd.run(text, name);
     db.prepare("INSERT INTO settings (key, value) VALUES ('seeded_goals', '1')").run();
+  }
+  // Toifa nomlari: "Xodim", "Lider", "Rahbar" (bir marta, mavjud bazada ham — tartib bo'yicha)
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'renamed_cats_v1'").get()) {
+    const names = ['Xodim', 'Lider', 'Rahbar'];
+    const cats = db.prepare('SELECT id FROM categories ORDER BY position, id').all();
+    const upd = db.prepare('UPDATE categories SET name = ? WHERE id = ?');
+    cats.slice(0, 3).forEach((c, i) => upd.run(names[i], c.id));
+    db.prepare("INSERT INTO settings (key, value) VALUES ('renamed_cats_v1', '1')").run();
   }
   if (!db.prepare("SELECT id FROM questions WHERE kind = 'main'").get()) {
     db.prepare("INSERT INTO questions (text, position, kind, time_limit) VALUES (?, 0, 'main', 2000)").run(

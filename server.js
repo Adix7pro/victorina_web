@@ -723,7 +723,7 @@ app.delete('/api/admin/prize/questions/:id', adminAuth, (req, res) => {
 
 // ---------- Taymer va ball (Kahoot uslubi) ----------
 // Tezlik bali: darhol javob — TIME_POINTS_MAX, vaqt oxirida — yarmi, vaqt tugasa — 0.
-// Toifa bali: tanlangan variant toifasining bali (Oddiy xodim 1, Lider 2, Rahbar 3 — Toifalar bo'limida o'zgartiriladi).
+// Toifa bali: tanlangan variant toifasining bali (Xodim 1, Lider 2, Rahbar 3 — Toifalar bo'limida o'zgartiriladi).
 const TIME_POINTS_MAX = Math.max(0, Number(process.env.TIME_POINTS_MAX) || 3);
 const GRACE_MS = 1500; // tarmoq kechikishi uchun
 const startStmt = {

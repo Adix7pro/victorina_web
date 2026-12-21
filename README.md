@@ -23,7 +23,7 @@ Jamoa uchun video-viktorina sayti.
   natijalar real vaqtda ko'rinadi: kim nimani belgiladi, 3/2/1 ta to'g'ri topganlar ro'yxati — oxirgi javob soati bo'yicha
   (kim ertaroq tugatgan bo'lsa yuqorida). Tabloda ham "Sovg'ali o'yin reytingi" rejimi bor.
 - **Viktorina savollari** ham har bir xodimga aralash tartibda chiqadi (1-savol "Kelajakdagi 10 yilda…" doim birinchi).
-- **Toifalar** (Oddiy xodim, Lider, Rahbar) — nomi va natija matni admin paneldagi **🏷️ Toifalar** bo'limida tahrirlanadi.
+- **Toifalar** (Xodim, Lider, Rahbar) — nomi va natija matni admin paneldagi **🏷️ Toifalar** bo'limida tahrirlanadi.
 - **1-savol** — "Kelajakdagi 10 yilda…": variantlar 3 ta rasm, tagida "1-xodim, 2-xodim, 3-xodim" (toifa nomi xodimga ko'rinmaydi).
   Rasmlar Savollar → 1-savol → Tahrirlash orqali yuklanadi.
 - **Savollar** — bir nechta video yoki rasm. Xodimga hammasi bitta ekranda galereya bo'lib ko'rinadi, bosganda
@@ -33,7 +33,7 @@ Jamoa uchun video-viktorina sayti.
   boshlanadi (vaqt har bir savolda sozlanadi, standart 2000 soniya, cheklov yo'q; xodimga tepada daqiqa:soniya ko'rinadi). Videolar va variantlar har bir xodimga aralash tartibda
   chiqadi: "2-video" kabi variant nomi xodim ekranidagi raqamga avtomatik moslanadi. Variantlar bir xil rangda. Javob bir marta beriladi.
 - **Ball** = tezlik bali (darhol javob — 3, vaqt oxirida — 1,5; vaqt tugagach ham javob berish mumkin, lekin tezlik bali 0) + javob toifasining bali
-  (Oddiy xodim 1, Lider 2, Rahbar 3 — **🏷️ Toifalar** bo'limida o'zgartiriladi). Tezlik balining eng kattasini
+  (Xodim 1, Lider 2, Rahbar 3 — **🏷️ Toifalar** bo'limida o'zgartiriladi). Tezlik balining eng kattasini
   `.env` dagi `TIME_POINTS_MAX` bilan o'zgartirish mumkin.
 - **Natija** — xodim qaysi toifaga mos javoblarni ko'proq belgilagani sanaladi va o'sha toifaning natija matni ko'rsatiladi.
 - **Admin panel** — 📊 Statistika (ko'rsatkichlar, reyting, savollar bo'yicha toifalar), 📋 Javoblar (kim qaysi savolda
