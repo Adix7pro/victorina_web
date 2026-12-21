@@ -283,5 +283,14 @@
     view.innerHTML = html;
   }
 
-  api('/api/admin/me').then(start).catch(() => {});
+  // Tablo: server vaqtincha javob bermasa qayta urinadi; login faqat sessiya tugaganda so'raladi
+  (function bootTablo(attempt) {
+    fetch('/api/admin/me', { credentials: 'same-origin', cache: 'no-store' })
+      .then((r) => {
+        if (r.ok) return start();
+        if (r.status === 401) return showLogin();
+        throw new Error('retry');
+      })
+      .catch(() => setTimeout(() => bootTablo((attempt || 0) + 1), Math.min(5000, 1000 + (attempt || 0) * 500)));
+  })();
 })();

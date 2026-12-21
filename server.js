@@ -20,7 +20,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || '';
 const MAX_VIDEO_MB = Number(process.env.MAX_VIDEO_MB) || 500;
 const TEAM_NAME = process.env.TEAM_NAME || 'Uyda';
-const SESSION_HOURS = 24;
+const SESSION_HOURS = Math.max(1, Number(process.env.SESSION_HOURS) || 24 * 30); // 30 kun; har kirishda yangilanadi
 const COOKIE_NAME = 'vadm';
 
 if (!ADMIN_PASSWORD || !SESSION_SECRET || SESSION_SECRET.length < 16) {
@@ -932,7 +932,15 @@ app.post('/api/admin/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/admin/me', adminAuth, (req, res) => res.json({ ok: true, username: ADMIN_USERNAME, team: TEAM_NAME }));
+// Admin sahifasi ochilganda (F5, qayta ishga tushirish) sessiya muddati yangilanadi — chiqib ketmaydi
+app.get('/api/admin/me', adminAuth, (req, res) => {
+  const secure = req.secure ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `${COOKIE_NAME}=${encodeURIComponent(makeSession())}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_HOURS * 3600}${secure}`
+  );
+  res.json({ ok: true, username: ADMIN_USERNAME, team: TEAM_NAME });
+});
 
 // ---------- Admin: savollar ----------
 app.get('/api/admin/questions', adminAuth, (req, res) => {

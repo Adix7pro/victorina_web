@@ -91,13 +91,37 @@
     showLogin();
   });
 
-  async function boot() {
+  // Server vaqtincha javob bermasa (qayta ishga tushirish, tarmoq) — login so'ralmaydi, qayta urinadi.
+  // Login oynasi faqat sessiya haqiqatan tugaganda (401) ochiladi.
+  async function boot(attempt) {
+    attempt = attempt || 0;
+    let res;
     try {
-      await api('/api/admin/me');
-      startApp();
+      res = await fetch('/api/admin/me', { credentials: 'same-origin', cache: 'no-store' });
     } catch (e) {
-      showLogin();
+      res = null;
     }
+    if (res && res.ok) {
+      $('boot-wait') && ($('boot-wait').hidden = true);
+      return startApp();
+    }
+    if (res && res.status === 401) {
+      $('boot-wait') && ($('boot-wait').hidden = true);
+      return showLogin();
+    }
+    showBootWait();
+    setTimeout(() => boot(attempt + 1), Math.min(5000, 1000 + attempt * 500));
+  }
+  function showBootWait() {
+    let el = $('boot-wait');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'boot-wait';
+      el.className = 'boot-wait';
+      el.innerHTML = '<div class="spinner"></div><b>Serverga ulanmoqda...</b><small>Biroz kuting, sahifa o\'zi ochiladi</small>';
+      document.body.appendChild(el);
+    }
+    el.hidden = false;
   }
 
   function startApp() {
