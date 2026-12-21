@@ -550,3 +550,12 @@ button.card { appearance: none; font: inherit; color: inherit; text-align: left;
 .boot-wait small { color: var(--muted); }
 .boot-wait .spinner { width: 38px; height: 38px; border-radius: 50%; border: 4px solid var(--brand-soft); border-top-color: var(--brand); animation: bootSpin .8s linear infinite; }
 @keyframes bootSpin { to { transform: rotate(360deg); } }
+
+.tb-filter { margin: 10px 0 4px; padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid var(--line, #eee); display: grid; gap: 4px; }
+.tb-filter small { color: var(--muted); }
+.tb-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.tb-chip { border: 1.5px solid var(--line, #e6e6ea); background: #fff; border-radius: 99px; padding: 8px 14px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.tb-chip small { background: #f2f2f4; border-radius: 99px; padding: 1px 8px; font-size: 12px; color: var(--muted); }
+.tb-chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.tb-chip.on small { background: rgba(255,255,255,.25); color: #fff; }
+@media (max-width: 420px) { .tb-chip { padding: 7px 11px; font-size: 13px; } }

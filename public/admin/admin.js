@@ -139,12 +139,11 @@
     if (socket || typeof io === 'undefined') return;
     socket = io('/admin', { transports: ['websocket', 'polling'] });
     socket.on('connect', () => $('live').classList.add('on'));
+    socket.io.on('reconnect', () => refresh('questions')); // uzilishdan keyin o'tkazib yuborilganlarni olish
     socket.on('disconnect', () => $('live').classList.remove('on'));
     socket.on('connect_error', () => $('live').classList.remove('on'));
-    socket.on('changed', (ev) => {
-      clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => refresh(ev && ev.type), 350);
-    });
+    // Real vaqt: kutishsiz darhol yangilanadi
+    socket.on('changed', (ev) => refresh(ev && ev.type));
   }
 
   function refresh(type) {
@@ -1180,7 +1179,7 @@
               <div class="pz-group-h"><b>${g.correct === d.questions.length ? '🏆 ' : ''}${g.correct} ta to'g'ri</b><span>${g.people.length} kishi</span></div>
               ${g.people.length
                 ? `<ol class="pz-list">${g.people
-                    .map((p, i) => `<li data-pid="${p.id}"><span class="pz-rank">${i + 1}</span><span class="pz-name">${esc(p.name)}</span><span class="pz-time" title="Oxirgi javob vaqti">🕒 ${clock(p.done_ms)}</span></li>`)
+                    .map((p, i) => `<li data-pid="${p.id}"><span class="pz-rank">${i + 1}</span><span class="pz-name">${esc(p.name)}</span><span class="pz-time" title="Shu guruhga yetgan vaqt (oxirgi to'g'ri javob)">🕒 ${clock(p.at_ms)}${p.done ? "" : " <small class=\"muted\">javob bermoqda…</small>"}</span></li>`)
                     .join('')}</ol>`
                 : '<p class="muted small pz-empty">Hali yo\'q</p>'}
             </div>`
@@ -1628,12 +1627,34 @@
     } catch (err) { toast(err.message, true); }
   });
 
+  $('tb-pz-filter').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-pf]');
+    if (!b) return;
+    const cur = tabloCur || { mode: 'overview' };
+    const pf = Number(b.dataset.pf);
+    try {
+      await api('/api/admin/display', {
+        method: 'POST',
+        body: { mode: cur.mode, question_id: cur.question_id || null, prize_filter: pf },
+      });
+      toast(pf ? 'Tabloda faqat ' + pf + ' ta to\'g\'ri topganlar' : 'Tabloda hammasi ko\'rsatiladi');
+      loadTablo();
+    } catch (err) { toast(err.message, true); }
+  });
+
   async function loadTablo() {
     let d;
-    try { d = await api('/api/admin/display'); } catch (e) { return; }
+    try { d = await api('/api/admin/display?prize=1'); } catch (e) { return; }
     const cur = d.display;
     $('tb-show-prize').checked = cur.show_prize !== false;
     tabloCur = cur;
+    const pzN = d.prize ? d.prize.questions.length : 0;
+    const cnt = (k) => (d.prize ? (d.prize.groups.find((g) => g.correct === k) || { people: [] }).people.length : 0);
+    const pfCur = Number(cur.prize_filter) || 0;
+    const chip = (k, label) => `<button type="button" class="tb-chip${pfCur === k ? ' on' : ''}" data-pf="${k}">${label}</button>`;
+    let chips = chip(0, 'Hammasi');
+    for (let k = pzN; k >= 1; k--) chips += chip(k, `Faqat ${k} ta to'g'ri <small>${cnt(k)}</small>`);
+    $('tb-pz-filter').innerHTML = pzN ? chips : '<span class="muted">Sovg\'ali o\'yin savollari yo\'q</span>';
     const isCur = (mode, qid) => cur.mode === mode && (mode !== 'question' || cur.question_id === qid);
     const btn = (mode, qid, title, sub) => `<button class="tb-item${isCur(mode, qid) ? ' on' : ''}" data-mode="${mode}" ${
       qid ? `data-qid="${qid}"` : ''

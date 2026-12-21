@@ -211,3 +211,10 @@ body {
 .pz-panel h3 small { color: var(--muted); font-weight: 700; margin-left: .6em; font-size: .85em; }
 .pz-panel .pz-cols { margin-top: 0; font-size: 1em; }
 .pz-col li.more { background: none; color: var(--muted); font-weight: 700; justify-content: center; }
+
+/* Sovg'ali o'yin filtri: bitta guruh — keng, bir necha ustunli ro'yxat */
+.pz-cols.one { grid-template-columns: 1fr !important; }
+.pz-col.wide ol { columns: 3 260px; column-gap: 18px; }
+.pz-col.wide ol li { break-inside: avoid; }
+.pz-col li.wip { opacity: .75; }
+.pz-col li em { font-style: normal; color: var(--brand, #ff5000); font-weight: 800; }

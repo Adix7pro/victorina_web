@@ -620,7 +620,11 @@ function buildPrize() {
         return { text: o ? o.text : '—', correct: !!a.is_correct, at_ms: a.answered_ms };
       });
       const done = qs.length > 0 && list.length >= qs.length;
+      const okTimes = list.filter((a) => a.is_correct).map((a) => a.answered_ms).sort((a, b) => a - b);
+      const lastMs = Math.max(...list.map((a) => a.answered_ms));
       return {
+        // shu guruhga (nechta to'g'ri) yetib kelgan vaqt — oxirgi to'g'ri javob soati
+        at_ms: okTimes.length ? okTimes[okTimes.length - 1] : lastMs,
         id: p.id,
         name: p.first_name + ' ' + p.last_name,
         answered: list.length,
@@ -631,12 +635,13 @@ function buildPrize() {
         cells,
       };
     });
-  // Yakunlaganlar: to'g'ri javoblar soni bo'yicha guruh, ichida — kim ertaroq tugatgan bo'lsa yuqorida
+  // Har bir javobdan keyin darhol: nechta to'g'ri topgan bo'lsa o'sha guruhda turadi
+  // (1-savolni topdi → "1 ta", keyin 2-sini topsa → "2 ta" ga o'tadi). Ichida — kim ertaroq yetgan bo'lsa yuqorida.
   const groups = [];
   for (let k = qs.length; k >= 0; k--) {
     groups.push({
       correct: k,
-      people: rows.filter((r) => r.done && r.correct === k).sort((a, b) => a.done_ms - b.done_ms),
+      people: rows.filter((r) => r.answered > 0 && r.correct === k).sort((a, b) => a.at_ms - b.at_ms),
     });
   }
   const done = rows.filter((r) => r.done);
@@ -1270,9 +1275,9 @@ function getDisplay() {
   try {
     const row = db.prepare("SELECT value FROM settings WHERE key = 'display'").get();
     const d = row ? JSON.parse(row.value) : null;
-    if (d && DISPLAY_MODES.includes(d.mode)) return { ...d, show_prize: d.show_prize !== false };
+    if (d && DISPLAY_MODES.includes(d.mode)) return { ...d, show_prize: d.show_prize !== false, prize_filter: Number(d.prize_filter) || 0 };
   } catch { /* ignore */ }
-  return { mode: 'overview', question_id: null, show_prize: true };
+  return { mode: 'overview', question_id: null, show_prize: true, prize_filter: 0 };
 }
 app.get('/api/admin/display', adminAuth, (req, res) => {
   const display = getDisplay();
@@ -1287,7 +1292,9 @@ app.post('/api/admin/display', adminAuth, (req, res) => {
   const qid = mode === 'question' ? Number(req.body.question_id) : null;
   if (mode === 'question' && !stmt.questions.all().some((x) => x.id === qid)) return res.status(400).json({ error: 'Savol topilmadi.' });
   const show_prize = typeof req.body.show_prize === 'boolean' ? req.body.show_prize : getDisplay().show_prize;
-  const value = JSON.stringify({ mode, question_id: qid, show_prize });
+  const pf = req.body.prize_filter;
+  const prize_filter = pf === undefined ? getDisplay().prize_filter : Math.max(0, Math.min(50, Math.round(Number(pf) || 0)));
+  const value = JSON.stringify({ mode, question_id: qid, show_prize, prize_filter });
   db.prepare("INSERT INTO settings (key, value) VALUES ('display', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(value);
   notifyAdmins('display');
   res.json({ ok: true, display: getDisplay() });

@@ -51,12 +51,11 @@
     $('screen').hidden = false;
     if (!socket && typeof io !== 'undefined') {
       socket = io('/admin', { transports: ['websocket', 'polling'] });
-      socket.on('connect', () => $('live').classList.add('on'));
+      // Real vaqt: har bir javobda darhol yangilanadi (kutishsiz). Yangilanish ketayotganda yana
+      // o'zgarish kelsa — tugashi bilan yana bir marta yuklanadi, hech narsa tushib qolmaydi.
+      socket.on('connect', () => { $('live').classList.add('on'); liveLoad(); });
       socket.on('disconnect', () => $('live').classList.remove('on'));
-      socket.on('changed', () => {
-        clearTimeout(timer);
-        timer = setTimeout(load, 300);
-      });
+      socket.on('changed', liveLoad);
     }
     load();
   }
@@ -135,25 +134,31 @@
   }
 
   // Bosh ekran uchun ixcham sovg'ali o'yin jadvali
-  function prizePanel(pz) {
-    if (!pz || !pz.questions.length) return '';
+  // Sovg'ali o'yin guruhlari: filtr (0 = hammasi, k = faqat k ta to'g'ri topganlar)
+  function pzPerson(p, i) {
+    return `<li class="${p.done ? '' : 'wip'}"><span class="pr">${i + 1}</span><span class="pn">${esc(p.name)}${p.done ? '' : ' <em>…</em>'}</span><span class="pt">${clock(p.at_ms)}</span></li>`;
+  }
+  function pzCols(pz, filter, limit) {
     const n = pz.questions.length;
-    const cols = pz.groups
-      .filter((g) => g.correct > 0)
-      .map(
-        (g) => `<div class="pz-col${g.correct === n ? ' top' : ''}"><div class="pz-h"><b>${g.correct === n ? '🏆 ' : ''}${g.correct} ta to'g'ri</b><span>${g.people.length} kishi</span></div>
+    const groups = pz.groups.filter((g) => g.correct > 0 && (!filter || g.correct === filter));
+    return groups
+      .map((g) => {
+        const lim = filter ? limit * 3 : limit;
+        return `<div class="pz-col${g.correct === n ? ' top' : ''}${filter ? ' wide' : ''}"><div class="pz-h"><b>${g.correct === n ? '🏆 ' : ''}${g.correct} ta to'g'ri</b><span>${g.people.length} kishi</span></div>
           <ol>${g.people.length
-            ? g.people.slice(0, 8).map((p, i) => `<li><span class="pr">${i + 1}</span><span class="pn">${esc(p.name)}</span><span class="pt">${clock(p.done_ms)}</span></li>`).join('') +
-              (g.people.length > 8 ? `<li class="more">+ yana ${g.people.length - 8} kishi</li>` : '')
-            : '<li class="muted">—</li>'}</ol></div>`
-      )
+            ? g.people.slice(0, lim).map(pzPerson).join('') + (g.people.length > lim ? `<li class="more">+ yana ${g.people.length - lim} kishi</li>` : '')
+            : '<li class="muted">Hali hech kim yo\'q</li>'}</ol></div>`;
+      })
       .join('');
+  }
+  function prizePanel(pz, filter) {
+    if (!pz || !pz.questions.length) return '';
     const t = pz.totals;
-    return `<div class="panel pz-panel"><h3>🎯 Sovg'ali o'yin — nechta to'g'ri topdi <small>qatnashdi ${t.started} · yakunladi ${t.done}</small></h3>
-      <div class="pz-cols">${cols}</div></div>`;
+    return `<div class="panel pz-panel"><h3>🎯 Sovg'ali o'yin — ${filter ? 'faqat ' + filter + ' ta to\'g\'ri topganlar' : 'nechta to\'g\'ri topdi'} <small>qatnashmoqda ${t.started} · yakunladi ${t.done}</small></h3>
+      <div class="pz-cols${filter ? ' one' : ''}">${pzCols(pz, filter, 8)}</div></div>`;
   }
 
-  function viewOverview(s, pz) {
+  function viewOverview(s, pz, pf) {
     const t = s.totals;
     const kpis =
       kpi('Ishtirokchilar', t.participants, t.in_progress + ' kishi jarayonda', '#ff5000', '👥') +
@@ -167,7 +172,7 @@
       .join('');
     return `<div class="dash">
       <div class="kpis">${kpis}</div>
-      ${pz ? prizePanel(pz) : ''}
+      ${pz ? prizePanel(pz, pf) : ''}
       <div class="dash-row">
         <div class="panel"><h3>Natijalar — toifalar</h3>${donut(s.results, t.completed)}</div>
         <div class="panel wide"><h3>Savollar bo'yicha javoblar toifasi</h3>${s.questions.length ? stacks(s.questions) : '<p class="empty">Hali savollar yo\'q</p>'}</div>
@@ -181,23 +186,13 @@
 
   const clock = (ms) =>
     ms ? new Date(ms).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '—';
-  function viewPrize(pz) {
+  function viewPrize(pz, filter) {
     if (!pz || !pz.questions.length) return '<p class="empty">Sovg\'ali o\'yin savollari yo\'q</p>';
-    const n = pz.questions.length;
-    const cols = pz.groups
-      .filter((g) => g.correct > 0)
-      .map(
-        (g) => `<div class="pz-col${g.correct === n ? ' top' : ''}"><div class="pz-h"><b>${g.correct === n ? '🏆 ' : ''}${g.correct} ta to'g'ri</b><span>${g.people.length}</span></div>
-          <ol>${g.people.length
-            ? g.people.slice(0, 12).map((p, i) => `<li><span class="pr">${i + 1}</span><span class="pn">${esc(p.name)}</span><span class="pt">${clock(p.done_ms)}</span></li>`).join('')
-            : '<li class="muted">—</li>'}</ol></div>`
-      )
-      .join('');
     const t = pz.totals;
     return `<div class="big pz-big">
-      <div class="big-q"><span class="num">🎯</span><h1>Sovg'ali o'yin — reyting</h1></div>
-      <div class="big-sub">Qatnashdi: ${t.started} · yakunladi: ${t.done} · hammasini topdi: ${t.perfect}</div>
-      <div class="pz-cols">${cols}</div></div>`;
+      <div class="big-q"><span class="num">🎯</span><h1>Sovg'ali o'yin — ${filter ? 'faqat ' + filter + ' ta to\'g\'ri topganlar' : 'reyting'}</h1></div>
+      <div class="big-sub">Qatnashmoqda: ${t.started} · yakunladi: ${t.done} · hammasini topdi: ${t.perfect} · <em>…</em> — hali javob bermoqda</div>
+      <div class="pz-cols${filter ? ' one' : ''}">${pzCols(pz, filter, 12)}</div></div>`;
   }
 
   function viewLeaderboard(s) {
@@ -257,6 +252,15 @@
     </div>`;
   }
 
+  let busy = false, again = false;
+  async function liveLoad() {
+    if (busy) { again = true; return; }
+    busy = true;
+    try { await load(); } catch (e) { /* keyingi hodisada qayta urinadi */ }
+    busy = false;
+    if (again) { again = false; liveLoad(); }
+  }
+
   async function load() {
     let d;
     try { d = await api('/api/admin/display'); } catch (e) { return; }
@@ -267,11 +271,11 @@
     let html;
     if (m.mode === 'results') html = viewResults(s);
     else if (m.mode === 'leaderboard') html = viewLeaderboard(s);
-    else if (m.mode === 'prize') html = viewPrize(d.prize);
+    else if (m.mode === 'prize') html = viewPrize(d.prize, Number(m.prize_filter) || 0);
     else if (m.mode === 'live') html = viewLive(d.matrix);
     else if (m.mode === 'question') html = viewQuestion(s, m.question_id);
     else if (m.mode === 'qr') html = viewQr(d.url);
-    else html = viewOverview(s, m.show_prize !== false ? d.prize : null);
+    else html = viewOverview(s, m.show_prize !== false ? d.prize : null, Number(m.prize_filter) || 0);
     const key = m.mode + ':' + (m.question_id || '');
     const view = $('view');
     if (key !== lastMode) {
