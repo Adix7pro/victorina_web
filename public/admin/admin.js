@@ -329,10 +329,15 @@
           : q.videos.length
             ? '🎬 ' + q.videos.length + ' ta media · ⏱ ' + q.time_limit + ' s'
             : '⚠️ Video biriktirilmagan';
-        return `<div class="qi${main ? ' qi-main' : ''}" data-id="${q.id}">
+        const posSel = main
+          ? `<span class="num">${i + 1}</span>`
+          : `<select class="qi-pos" data-pos title="Savolni boshqa joyga ko'chirish">${questions
+              .map((x, k) => (x.kind === 'main' ? '' : `<option value="${k}" ${k === i ? 'selected' : ''}>${k + 1}</option>`))
+              .join('')}</select>`;
+        return `<div class="qi${main ? ' qi-main' : ''}" data-id="${q.id}" ${main ? '' : 'draggable="true"'}>
           <div class="qi-order">
             ${main ? '' : `<button class="icon-btn" data-act="up" ${i === firstNormal ? 'disabled' : ''} title="Yuqoriga">↑</button>`}
-            <span class="num">${i + 1}</span>
+            ${posSel}
             ${main ? '' : `<button class="icon-btn" data-act="down" ${i === questions.length - 1 ? 'disabled' : ''} title="Pastga">↓</button>`}
           </div>
           <div class="qi-body">
@@ -376,16 +381,59 @@
       } catch (err) { toast(err.message, true); }
       return;
     }
-    if (act === 'up' || act === 'down') {
-      const ids = questions.map((q) => q.id);
-      const j = act === 'up' ? idx - 1 : idx + 1;
-      if (j < 0 || j >= ids.length || questions[j].kind === 'main') return;
-      [ids[idx], ids[j]] = [ids[j], ids[idx]];
-      try {
-        await api('/api/admin/questions/reorder', { method: 'POST', body: { ids } });
-        loadQuestions();
-      } catch (err) { toast(err.message, true); }
-    }
+    if (act === 'up' || act === 'down') moveQuestion(idx, act === 'up' ? idx - 1 : idx + 1);
+  });
+
+  // Savolni istalgan joyga ko'chirish (1-savol doim birinchi)
+  async function moveQuestion(from, to) {
+    if (from === to || from < 0 || to < 0 || to >= questions.length) return;
+    if (questions[to].kind === 'main' || questions[from].kind === 'main') return;
+    const list = questions.slice();
+    const [item] = list.splice(from, 1);
+    list.splice(to, 0, item);
+    questions = list;
+    try {
+      await api('/api/admin/questions/reorder', { method: 'POST', body: { ids: list.map((q) => q.id) } });
+      toast('Savol ' + (to + 1) + '-o\'ringa ko\'chirildi');
+    } catch (err) { toast(err.message, true); }
+    loadQuestions();
+  }
+  $('question-list').addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-pos]');
+    if (!sel) return;
+    const id = Number(sel.closest('.qi').dataset.id);
+    moveQuestion(questions.findIndex((q) => q.id === id), Number(sel.value));
+  });
+  // Kompyuterda sichqoncha bilan sudrab ko'chirish
+  let dragId = null;
+  $('question-list').addEventListener('dragstart', (e) => {
+    const qi = e.target.closest && e.target.closest('.qi[draggable]');
+    if (!qi) return;
+    dragId = Number(qi.dataset.id);
+    qi.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(dragId));
+  });
+  $('question-list').addEventListener('dragover', (e) => {
+    if (dragId == null) return;
+    const qi = e.target.closest('.qi');
+    if (!qi || qi.classList.contains('qi-main')) return;
+    e.preventDefault();
+    document.querySelectorAll('.qi.drop-over').forEach((x) => x !== qi && x.classList.remove('drop-over'));
+    qi.classList.add('drop-over');
+  });
+  $('question-list').addEventListener('drop', (e) => {
+    const qi = e.target.closest('.qi');
+    if (dragId == null || !qi) return;
+    e.preventDefault();
+    const from = questions.findIndex((q) => q.id === dragId);
+    const to = questions.findIndex((q) => q.id === Number(qi.dataset.id));
+    dragId = null;
+    moveQuestion(from, to);
+  });
+  $('question-list').addEventListener('dragend', () => {
+    dragId = null;
+    document.querySelectorAll('.qi.dragging, .qi.drop-over').forEach((x) => x.classList.remove('dragging', 'drop-over'));
   });
 
   $('add-question').addEventListener('click', () => openEditor(null));
@@ -681,6 +729,14 @@
         const j = act === 'up' ? i - 1 : i + 1;
         if (j < 0 || j >= edVideos.length) return;
         [edVideos[i], edVideos[j]] = [edVideos[j], edVideos[i]];
+        // "2-video" kabi variantlar o'z videosiga bog'liq qolsin
+        document.querySelectorAll('#opt-rows .o-text').forEach((inp) => {
+          const m = inp.value.trim().match(/^(\d+)\s*-\s*(video|rasm)$/i);
+          if (!m) return;
+          const n = Number(m[1]) - 1;
+          if (n === i) inp.value = j + 1 + '-' + m[2].toLowerCase();
+          else if (n === j) inp.value = i + 1 + '-' + m[2].toLowerCase();
+        });
       }
       renderEdVideos();
     });

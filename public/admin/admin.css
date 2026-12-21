@@ -496,3 +496,8 @@ button.card { appearance: none; font: inherit; color: inherit; text-align: left;
 .mi-act { display: flex; gap: 6px; align-items: center; }
 .mi-act .btn { flex: 1; min-width: 0; }
 @media (max-width: 400px) { .main-imgs { grid-template-columns: 1fr 1fr; gap: 8px; } .mi-act .btn { font-size: 12px; padding: 6px 4px; } }
+/* Savol joyini tanlash va sudrash */
+.qi-pos { font: inherit; font-weight: 800; color: var(--brand); font-size: 16px; border: 1.5px solid var(--line); border-radius: 9px; padding: 3px 2px; background: #fff; cursor: pointer; min-width: 48px; text-align: center; }
+.qi[draggable] { cursor: grab; }
+.qi.dragging { opacity: .45; }
+.qi.drop-over { outline: 2px dashed var(--brand); outline-offset: 2px; }
