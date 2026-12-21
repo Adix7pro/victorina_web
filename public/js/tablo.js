@@ -134,7 +134,26 @@
       : '<li class="muted">Hali javoblar yo\'q</li>';
   }
 
-  function viewOverview(s) {
+  // Bosh ekran uchun ixcham sovg'ali o'yin jadvali
+  function prizePanel(pz) {
+    if (!pz || !pz.questions.length) return '';
+    const n = pz.questions.length;
+    const cols = pz.groups
+      .filter((g) => g.correct > 0)
+      .map(
+        (g) => `<div class="pz-col${g.correct === n ? ' top' : ''}"><div class="pz-h"><b>${g.correct === n ? '🏆 ' : ''}${g.correct} ta to'g'ri</b><span>${g.people.length} kishi</span></div>
+          <ol>${g.people.length
+            ? g.people.slice(0, 8).map((p, i) => `<li><span class="pr">${i + 1}</span><span class="pn">${esc(p.name)}</span><span class="pt">${clock(p.done_ms)}</span></li>`).join('') +
+              (g.people.length > 8 ? `<li class="more">+ yana ${g.people.length - 8} kishi</li>` : '')
+            : '<li class="muted">—</li>'}</ol></div>`
+      )
+      .join('');
+    const t = pz.totals;
+    return `<div class="panel pz-panel"><h3>🎯 Sovg'ali o'yin — nechta to'g'ri topdi <small>qatnashdi ${t.started} · yakunladi ${t.done}</small></h3>
+      <div class="pz-cols">${cols}</div></div>`;
+  }
+
+  function viewOverview(s, pz) {
     const t = s.totals;
     const kpis =
       kpi('Ishtirokchilar', t.participants, t.in_progress + ' kishi jarayonda', '#ff5000', '👥') +
@@ -148,6 +167,7 @@
       .join('');
     return `<div class="dash">
       <div class="kpis">${kpis}</div>
+      ${pz ? prizePanel(pz) : ''}
       <div class="dash-row">
         <div class="panel"><h3>Natijalar — toifalar</h3>${donut(s.results, t.completed)}</div>
         <div class="panel wide"><h3>Savollar bo'yicha javoblar toifasi</h3>${s.questions.length ? stacks(s.questions) : '<p class="empty">Hali savollar yo\'q</p>'}</div>
@@ -251,7 +271,7 @@
     else if (m.mode === 'live') html = viewLive(d.matrix);
     else if (m.mode === 'question') html = viewQuestion(s, m.question_id);
     else if (m.mode === 'qr') html = viewQr(d.url);
-    else html = viewOverview(s);
+    else html = viewOverview(s, m.show_prize !== false ? d.prize : null);
     const key = m.mode + ':' + (m.question_id || '');
     const view = $('view');
     if (key !== lastMode) {

@@ -207,3 +207,7 @@ body {
 .pn { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt { flex: none; font-weight: 800; color: #55555e; font-variant-numeric: tabular-nums; }
 @media (max-width: 800px) { .pz-cols { grid-template-columns: 1fr; font-size: 14px; } }
+
+.pz-panel h3 small { color: var(--muted); font-weight: 700; margin-left: .6em; font-size: .85em; }
+.pz-panel .pz-cols { margin-top: 0; font-size: 1em; }
+.pz-col li.more { background: none; color: var(--muted); font-weight: 700; justify-content: center; }

@@ -1264,15 +1264,15 @@ function getDisplay() {
   try {
     const row = db.prepare("SELECT value FROM settings WHERE key = 'display'").get();
     const d = row ? JSON.parse(row.value) : null;
-    if (d && DISPLAY_MODES.includes(d.mode)) return d;
+    if (d && DISPLAY_MODES.includes(d.mode)) return { ...d, show_prize: d.show_prize !== false };
   } catch { /* ignore */ }
-  return { mode: 'overview', question_id: null };
+  return { mode: 'overview', question_id: null, show_prize: true };
 }
 app.get('/api/admin/display', adminAuth, (req, res) => {
   const display = getDisplay();
   const out = { display, stats: buildStats(), team: TEAM_NAME, url: publicUrl(req) };
   if (display.mode === 'live' || req.query.matrix) out.matrix = buildMatrix();
-  if (display.mode === 'prize' || req.query.prize) out.prize = buildPrize();
+  if (display.mode === 'prize' || (display.mode === 'overview' && display.show_prize) || req.query.prize) out.prize = buildPrize();
   res.json(out);
 });
 app.post('/api/admin/display', adminAuth, (req, res) => {
@@ -1280,7 +1280,8 @@ app.post('/api/admin/display', adminAuth, (req, res) => {
   if (!DISPLAY_MODES.includes(mode)) return res.status(400).json({ error: 'Noto\'g\'ri rejim.' });
   const qid = mode === 'question' ? Number(req.body.question_id) : null;
   if (mode === 'question' && !stmt.questions.all().some((x) => x.id === qid)) return res.status(400).json({ error: 'Savol topilmadi.' });
-  const value = JSON.stringify({ mode, question_id: qid });
+  const show_prize = typeof req.body.show_prize === 'boolean' ? req.body.show_prize : getDisplay().show_prize;
+  const value = JSON.stringify({ mode, question_id: qid, show_prize });
   db.prepare("INSERT INTO settings (key, value) VALUES ('display', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(value);
   notifyAdmins('display');
   res.json({ ok: true, display: getDisplay() });

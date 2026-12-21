@@ -1578,10 +1578,25 @@
   });
 
   // ---------- Tablo boshqaruvi ----------
+  let tabloCur = null;
+  $('tb-show-prize').addEventListener('change', async (e) => {
+    const cur = tabloCur || { mode: 'overview' };
+    try {
+      await api('/api/admin/display', {
+        method: 'POST',
+        body: { mode: cur.mode, question_id: cur.question_id || null, show_prize: e.target.checked },
+      });
+      toast(e.target.checked ? 'Bosh ekranda sovg\'ali o\'yin jadvali ko\'rsatiladi' : 'Bosh ekrandan olib tashlandi');
+      loadTablo();
+    } catch (err) { toast(err.message, true); }
+  });
+
   async function loadTablo() {
     let d;
     try { d = await api('/api/admin/display'); } catch (e) { return; }
     const cur = d.display;
+    $('tb-show-prize').checked = cur.show_prize !== false;
+    tabloCur = cur;
     const isCur = (mode, qid) => cur.mode === mode && (mode !== 'question' || cur.question_id === qid);
     const btn = (mode, qid, title, sub) => `<button class="tb-item${isCur(mode, qid) ? ' on' : ''}" data-mode="${mode}" ${
       qid ? `data-qid="${qid}"` : ''
