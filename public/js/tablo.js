@@ -222,7 +222,7 @@
 
   function viewResults(s) {
     return `<div class="big">
-      <div class="big-q"><span class="num">🏆</span><h1>Natijalar: xodimlar qaysi toifaga mos chiqdi?</h1></div>
+      <div class="big-q"><span class="num">🏆</span><h1>Natijalar</h1></div>
       <div class="big-sub">${s.totals.completed} kishi yakunladi</div>
       <div class="big-bars">${bars(s.results.map((r) => ({ ...r, text: r.name })), s.totals.completed, { letters: false, tags: false })}</div>
     </div>`;
