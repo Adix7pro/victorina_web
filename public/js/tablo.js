@@ -136,7 +136,7 @@
   // Bosh ekran uchun ixcham sovg'ali o'yin jadvali
   // Sovg'ali o'yin guruhlari: filtr (0 = hammasi, k = faqat k ta to'g'ri topganlar)
   function pzPerson(p, i) {
-    return `<li class="${p.done ? '' : 'wip'}"><span class="pr">${i + 1}</span><span class="pn">${esc(p.name)}${p.done ? '' : ' <em>…</em>'}</span><span class="pt">${clock(p.at_ms)}</span></li>`;
+    return `<li><span class="pr">${i + 1}</span><span class="pn">${esc(p.name)}</span><span class="pt">${clock(p.at_ms)}</span></li>`;
   }
   function pzCols(pz, filter, limit) {
     const n = pz.questions.length;
@@ -153,8 +153,7 @@
   }
   function prizePanel(pz, filter) {
     if (!pz || !pz.questions.length) return '';
-    const t = pz.totals;
-    return `<div class="panel pz-panel"><h3>🎯 Sovg'ali o'yin — ${filter ? 'faqat ' + filter + ' ta to\'g\'ri topganlar' : 'nechta to\'g\'ri topdi'} <small>qatnashmoqda ${t.started} · yakunladi ${t.done}</small></h3>
+    return `<div class="panel pz-panel"><h3>🎯 Sovg'ali o'yin</h3>
       <div class="pz-cols${filter ? ' one' : ''}">${pzCols(pz, filter, 8)}</div></div>`;
   }
 
@@ -188,10 +187,8 @@
     ms ? new Date(ms).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '—';
   function viewPrize(pz, filter) {
     if (!pz || !pz.questions.length) return '<p class="empty">Sovg\'ali o\'yin savollari yo\'q</p>';
-    const t = pz.totals;
     return `<div class="big pz-big">
-      <div class="big-q"><span class="num">🎯</span><h1>Sovg'ali o'yin — ${filter ? 'faqat ' + filter + ' ta to\'g\'ri topganlar' : 'reyting'}</h1></div>
-      <div class="big-sub">Qatnashmoqda: ${t.started} · yakunladi: ${t.done} · hammasini topdi: ${t.perfect} · <em>…</em> — hali javob bermoqda</div>
+      <div class="big-q"><span class="num">🎯</span><h1>Sovg'ali o'yin</h1></div>
       <div class="pz-cols${filter ? ' one' : ''}">${pzCols(pz, filter, 12)}</div></div>`;
   }
 
@@ -268,6 +265,7 @@
     const t = s.totals;
     $('tb-nums').innerHTML = `<span><b>${t.participants}</b> ishtirokchi</span><span><b>${t.completed}</b> yakunladi</span><span>⭐ <b>${fmtPts(t.avg_points)}</b> o'rtacha</span>`;
     const m = d.display;
+    $('tb-nums').style.display = m.mode === 'prize' ? 'none' : '';
     let html;
     if (m.mode === 'results') html = viewResults(s);
     else if (m.mode === 'leaderboard') html = viewLeaderboard(s);
